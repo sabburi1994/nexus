@@ -448,3 +448,242 @@
   border-top-style: dashed;
   border-top-color: var(--nx-color-chart-floor);
 }
+
+/* Bar chart */
+.nx-chart__bar {
+  fill: var(--nx-color-chart-line);
+}
+.nx-chart__bar-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--nx-color-chart-line);
+}
+
+/* Breadcrumb */
+.nx-breadcrumb__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nx-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--nx-font-size-sm);
+  line-height: var(--nx-line-height-sm);
+}
+.nx-breadcrumb__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nx-space-1);
+}
+.nx-breadcrumb__sep {
+  color: var(--nx-color-text-muted);
+  user-select: none;
+}
+.nx-breadcrumb__link {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--nx-color-primary-text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.nx-breadcrumb__link:hover {
+  text-decoration: underline;
+}
+.nx-breadcrumb__current {
+  color: var(--nx-color-text);
+  font-weight: var(--nx-font-weight-semibold);
+}
+
+/* Pagination */
+.nx-pagination__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nx-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nx-pagination__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--nx-control-height-sm);
+  min-height: var(--nx-control-height-sm);
+  padding: 0 var(--nx-space-2);
+  border: var(--nx-border-hairline) solid var(--nx-color-border-strong);
+  border-radius: var(--nx-radius-md);
+  background: var(--nx-color-surface);
+  color: var(--nx-color-text);
+  font: inherit;
+  font-size: var(--nx-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.nx-pagination__btn:hover:not(:disabled) {
+  background: var(--nx-color-surface-sunken);
+}
+.nx-pagination__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.nx-pagination__btn--active {
+  border-color: var(--nx-color-primary);
+  background: var(--nx-color-primary);
+  color: var(--nx-color-on-primary);
+  font-weight: var(--nx-font-weight-semibold);
+}
+.nx-pagination__ellipsis {
+  padding: 0 var(--nx-space-1);
+  color: var(--nx-color-text-muted);
+}
+
+/* DatePicker */
+.nx-datepicker__input {
+  font-variant-numeric: tabular-nums;
+}
+.nx-datepicker__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nx-space-1);
+  margin-top: var(--nx-space-1);
+}
+.nx-datepicker__preset {
+  padding: var(--nx-space-1) var(--nx-space-2);
+  border: var(--nx-border-hairline) solid var(--nx-color-border-strong);
+  border-radius: var(--nx-radius-sm);
+  background: var(--nx-color-surface);
+  color: var(--nx-color-text-muted);
+  font: inherit;
+  font-size: var(--nx-font-size-xs);
+  cursor: pointer;
+}
+.nx-datepicker__preset:hover:not(:disabled) {
+  background: var(--nx-color-surface-sunken);
+  color: var(--nx-color-text);
+}
+.nx-datepicker__preset--active {
+  border-color: var(--nx-color-primary);
+  background: var(--nx-color-primary-subtle);
+  color: var(--nx-color-primary-text);
+  font-weight: var(--nx-font-weight-semibold);
+}
+
+/* Command palette */
+.nx-cmd__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--nx-z-modal);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--nx-space-8) var(--nx-space-4);
+  background: rgba(15, 23, 42, 0.55);
+}
+.nx-cmd {
+  width: 100%;
+  max-width: 560px;
+  border: var(--nx-border-hairline) solid var(--nx-color-border-strong);
+  border-radius: var(--nx-radius-lg);
+  background: var(--nx-color-surface);
+  color: var(--nx-color-text);
+  box-shadow: var(--nx-shadow-overlay);
+  overflow: hidden;
+}
+.nx-cmd__header {
+  display: flex;
+  align-items: center;
+  gap: var(--nx-space-2);
+  padding: var(--nx-space-3) var(--nx-space-4);
+  border-bottom: var(--nx-border-hairline) solid var(--nx-color-border);
+}
+.nx-cmd__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nx-color-text);
+  font: inherit;
+  font-size: var(--nx-font-size-md);
+  outline: none;
+}
+.nx-cmd__list {
+  margin: 0;
+  padding: var(--nx-space-2);
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.nx-cmd__option {
+  margin: 0;
+  padding: 0;
+  border-radius: var(--nx-radius-md);
+}
+.nx-cmd__option--active {
+  background: var(--nx-color-primary-subtle);
+}
+.nx-cmd__option--disabled {
+  opacity: 0.5;
+}
+.nx-cmd__option-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nx-space-3);
+  width: 100%;
+  padding: var(--nx-space-2) var(--nx-space-3);
+  border: 0;
+  border-radius: var(--nx-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nx-cmd__option-btn:disabled {
+  cursor: not-allowed;
+}
+.nx-cmd__option-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.nx-cmd__label {
+  font-size: var(--nx-font-size-sm);
+  font-weight: var(--nx-font-weight-semibold);
+}
+.nx-cmd__desc {
+  font-size: var(--nx-font-size-xs);
+  color: var(--nx-color-text-muted);
+}
+.nx-cmd__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nx-space-2);
+  flex: none;
+}
+.nx-cmd__group {
+  font-size: var(--nx-font-size-xs);
+  color: var(--nx-color-text-muted);
+}
+.nx-cmd__kbd {
+  padding: 2px var(--nx-space-2);
+  border: var(--nx-border-hairline) solid var(--nx-color-border-strong);
+  border-radius: var(--nx-radius-sm);
+  background: var(--nx-color-surface-sunken);
+  color: var(--nx-color-text);
+  font-family: var(--nx-font-mono);
+  font-size: var(--nx-font-size-xs);
+}
+.nx-cmd__empty {
+  padding: var(--nx-space-4);
+  text-align: center;
+  font-size: var(--nx-font-size-sm);
+  color: var(--nx-color-text-muted);
+}

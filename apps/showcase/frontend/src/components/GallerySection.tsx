@@ -6,15 +6,20 @@ import { THEMES, THEME_NAMES, type Mode, type ThemeName } from "@nexus-agent-fra
 import {
   AppShell,
   Badge,
+  BarChart,
+  Breadcrumb,
   Button,
   Card,
   Checkbox,
+  CommandPalette,
+  DatePicker,
   Dialog,
   EmptyState,
   ErrorState,
   IconButton,
   Input,
   LineChart,
+  Pagination,
   RadioGroup,
   Select,
   Sheet,
@@ -149,11 +154,15 @@ function ToastButtons() {
 }
 
 function ComponentPreview({ theme }: { theme: ThemeName }) {
+  const { toast } = useToast();
   const accents = THEMES[theme].accentNames;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetRow, setSheetRow] = useState<Payment | null>(null);
   const [tableState, setTableState] = useState<"rows" | "loading" | "empty">("rows");
   const [period, setPeriod] = useState("month");
+  const [page, setPage] = useState(2);
+  const [dueDate, setDueDate] = useState("2026-12-15");
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const columns: TableColumn<Payment>[] = [
     { key: "payee", header: "Payee", rowHeader: true },
@@ -365,6 +374,74 @@ function ComponentPreview({ theme }: { theme: ThemeName }) {
         </div>
       </Section>
 
+      <Section id="v11" title="Navigation, dates, commands & bar charts (v1.1.0)" description="New in @nexus-agent-framework/ui 1.1.0: Breadcrumb, Pagination, DatePicker with presets, keyboard CommandPalette, and BarChart.">
+        <div className="gx-grid gx-grid--2">
+          <Card title="Breadcrumb & Pagination" headingLevel={4}>
+            <Breadcrumb
+              items={[
+                { label: THEMES[theme].label, href: `#gallery/${theme}` },
+                { label: "Operations", href: `#gallery/${theme}` },
+                { label: "Overview" },
+              ]}
+            />
+            <div className="gx-row">
+              <Pagination page={page} totalPages={8} onPageChange={setPage} />
+            </div>
+            <div className="gx-row">
+              <Button variant="secondary" size="sm" onClick={() => setPaletteOpen(true)}>
+                Open CommandPalette (Ctrl+K)
+              </Button>
+            </div>
+            <CommandPalette
+              open={paletteOpen}
+              onClose={() => setPaletteOpen(false)}
+              onOpen={() => setPaletteOpen(true)}
+              items={[
+                {
+                  id: "audit",
+                  label: "Run security audit",
+                  description: "Inspect repository secrets & guardrails",
+                  group: "Brownfield",
+                  shortcut: "A",
+                  onSelect: () => toast({ title: "Audit triggered", tone: "info" }),
+                },
+                {
+                  id: "dream",
+                  label: "Launch IT Squad",
+                  description: "Scaffold full-stack app from idea",
+                  group: "Squad",
+                  shortcut: "D",
+                  onSelect: () => toast({ title: "IT Squad ready", tone: "success" }),
+                },
+              ]}
+            />
+          </Card>
+          <Card title="DatePicker & BarChart" headingLevel={4}>
+            <DatePicker
+              label="Settlement date"
+              value={dueDate}
+              onChange={setDueDate}
+              presets={[
+                { label: "Mid-month", value: "2026-12-15" },
+                { label: "Year end", value: "2026-12-31" },
+              ]}
+            />
+            <BarChart
+              title="Weekly deployments"
+              seriesName="Deploys"
+              height={170}
+              data={[
+                { label: "W1", value: 6 },
+                { label: "W2", value: 11 },
+                { label: "W3", value: 9 },
+                { label: "W4", value: 15 },
+              ]}
+              target={{ value: 10, label: "Target" }}
+            />
+          </Card>
+        </div>
+      </Section>
+
       <Section id="shell" title="Navigation shell" description="Side rail from 768 px, a bottom bar of spaces on phones, and a skip link (press Tab inside the frame).">
         <div className="gx-shell-frame">
           <AppShell
@@ -470,7 +547,7 @@ export default function GallerySection() {
         <p className="gx-eyebrow">Design system</p>
         <h2 className="gx-title">Platform UI kit</h2>
         <p className="gx-lede">
-          <code>@nexus-agent-framework/tokens</code> 1.0.1 and <code>@nexus-agent-framework/ui</code> 1.0.2: one set of tokens
+          <code>@nexus-agent-framework/tokens</code> 1.0.1 and <code>@nexus-agent-framework/ui</code> 1.1.0: one set of tokens
           and React components for FinHub, TandemPath, PredictiveEconomics, CommandCenter and klassesall. Pick an app theme and
           a mode; every component below re-themes from CSS variables alone.
         </p>

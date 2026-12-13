@@ -384,7 +384,11 @@ def check_starts(backend_dir: Path, timeout_s: float = 20.0) -> tuple[bool, floa
 
 
 def _provider_factory(
-    name: str, project: str | None = None, model: str | None = None, guard: SpendGuard | None = None
+    name: str,
+    project: str | None = None,
+    model: str | None = None,
+    guard: SpendGuard | None = None,
+    base_url: str | None = None,
 ) -> Callable[[str], BaseModelProvider]:
     if name == "deterministic":
         from showcase_provider import ShowcaseSquadProvider
@@ -405,7 +409,13 @@ def _provider_factory(
             return provider
 
         return make
-    raise SystemExit(f"unknown provider {name!r} (choose deterministic, mock or vertex)")
+    if name in ("gemini", "openai", "anthropic", "claude", "ollama"):
+        from nexus.providers.factory import create_provider
+
+        return lambda idea: create_provider(name, model=model, base_url=base_url)
+    raise SystemExit(
+        f"unknown provider {name!r} (choose deterministic, mock, vertex, gemini, openai, anthropic, or ollama)"
+    )
 
 
 def run_one(
@@ -579,7 +589,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--frontend", action="store_true", help="also npm install, build and typecheck frontend/")
     ap.add_argument("--infra", action="store_true", help="also validate Dockerfile, deploy.sh and Terraform")
     ap.add_argument("--project", default=os.getenv("GCP_PROJECT_ID"), help="Google Cloud project (vertex)")
-    ap.add_argument("--model", default=None, help="model id for vertex (default gemini-3.8-flash)")
+    ap.add_argument("--model", default=None, help="model id override for the selected provider")
+    ap.add_argument("--base-url", default=None, help="custom API base URL (ollama, vLLM, OpenRouter, gateways)")
     ap.add_argument("--max-spend-usd", type=float, default=5.0, help="vertex: stop the whole run here")
     ap.add_argument("--per-idea-spend-usd", type=float, default=1.5, help="vertex: stop one idea here")
     ap.add_argument("--price-in", type=float, default=1.0, help="vertex: USD per million input tokens")
@@ -594,7 +605,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         for provider_name in args.providers:
             paid = provider_name == "vertex"
-            factory = _provider_factory(provider_name, args.project, args.model, guard if paid else None)
+            factory = _provider_factory(
+                provider_name, args.project, args.model, guard if paid else None, base_url=args.base_url
+            )
             for i, idea in list(enumerate(IDEAS[: args.ideas]))[args.from_idea :]:
                 workdir = tmp_root / provider_name / f"idea{i}"
                 workdir.mkdir(parents=True)

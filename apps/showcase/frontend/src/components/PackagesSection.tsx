@@ -19,8 +19,8 @@ export const PackagesSection: React.FC<Props> = ({ health }) => {
     },
     {
       name: "@nexus-agent-framework/ui",
-      version: "1.0.2",
-      role: "Shared React kit for the platform apps: buttons, forms, cards, tables, sheets, dialogs, navigation shell, toasts, charts",
+      version: "1.1.0",
+      role: "Shared React kit for the platform apps: buttons, forms, cards, tables, sheets, dialogs, navigation shell, toasts, charts, breadcrumbs, pagination, date picker, command palette",
       install: "npm install @nexus-agent-framework/tokens @nexus-agent-framework/ui",
       url: "https://www.npmjs.com/package/@nexus-agent-framework/ui",
     },
@@ -47,7 +47,7 @@ export const PackagesSection: React.FC<Props> = ({ health }) => {
     },
   ];
 
-  const livePypi = health?.pypi_live_version ?? "0.5.1";
+  const livePypi = health?.pypi_live_version ?? "0.6.0";
   const stagedVersion = health?.pypi_staged_version ?? health?.version ?? livePypi;
   const mainAhead = stagedVersion !== livePypi;
 

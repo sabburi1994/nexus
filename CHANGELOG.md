@@ -7,9 +7,9 @@ dates are UTC. Release pages: [GitHub releases](https://github.com/sabburi1994/n
 
 | Package | Registry | Latest stable | Released |
 | :--- | :--- | :--- | :--- |
-| [`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/) | PyPI | **0.5.1** | 2026-11-17 |
+| [`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/) | PyPI | **0.7.0** | 2026-12-13 |
 | [`@nexus-agent-framework/tokens`](https://www.npmjs.com/package/@nexus-agent-framework/tokens) | npm | **1.0.1** | 2026-11-17 |
-| [`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui) | npm | **1.0.2** | 2026-11-17 |
+| [`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui) | npm | **1.1.0** | 2026-12-13 |
 | [`@nexus-agent-framework/contracts`](https://www.npmjs.com/package/@nexus-agent-framework/contracts) | npm | **1.0.4** | 2026-11-17 |
 | [`@nexus-agent-framework/middleware`](https://www.npmjs.com/package/@nexus-agent-framework/middleware) | npm | **1.0.3** | 2026-11-17 |
 | [`@nexus-agent-framework/scraper`](https://www.npmjs.com/package/@nexus-agent-framework/scraper) | npm | **1.0.3** | 2026-11-17 |
@@ -20,6 +20,41 @@ Install: `pip install nexus-agent-framework` and
 ---
 
 ## Python: `nexus-agent-framework`
+
+### 0.7.0 (2026-12-13)
+
+Frontend self-healing, per-role model routing, parallel/checkpointed squad runs, Docker test
+sandbox, Day-2 `nexus evolve`, full-stack Python + TypeScript blast radius, MCP resources /
+prompts / Streamable HTTP, interactive `nexus ui` local studio, multi-cloud DevOps + CI, and
+`@nexus-agent-framework/ui` 1.1.0.
+
+* **CLI & provider alignment:** `nexus check-ai` and `nexus doctor` gain `--provider`, `--model`,
+  and `--base-url`; `nexus new` scaffolds `app = create_nexus_app(...)` and supports `--with-ci`;
+  `benchmarks/bench_generation.py` supports pluggable providers (`openai`, `anthropic`, `ollama`,
+  `gemini`).
+* **Virtual IT Squad & Day-2 evolution:**
+  * `run_frontend_checks()` (`tsc --noEmit` + `vite build`) integrated into `ClosedLoopHealer` and
+    `NexusITTeam(check_frontend=True)` / `nexus dream --check-frontend`.
+  * Per-role model routing (`NexusITTeam(role_providers=...)` / `--role-model role=provider:model`)
+    under one thread-safe `AgentContext` spend cap.
+  * Concurrent independent stages (`data_architect` + `designer`, `fullstack` + `devops`) and
+    per-stage checkpointing (`--checkpoint-dir`, `--resume-from`).
+  * Hardened Docker test sandbox (`--sandbox docker`: networkless, read-only, cap-dropped,
+    CPU/memory capped).
+  * `AppEvolver` and `nexus evolve` for Day-2 feature additions with `--dry-run` unified diffs,
+    chained Alembic revisions, and closed-loop healing.
+* **Full-stack Brownfield & richer MCP server:**
+  * `AstDependencyMapper` scans `.ts`, `.tsx`, `.js`, and `.jsx` files and cross-links FastAPI
+    routes to frontend `/api/...` callers (`BlastRadiusResult.affected_frontend_files`).
+  * `NexusMcpServer` adds `resources/list`, `resources/read`, `prompts/list`, `prompts/get`,
+    Streamable HTTP transport (`create_http_app()` / `nexus mcp --transport http`), and read-only
+    `nexus_plan_refactor`.
+* **Interactive `nexus ui` Local Studio:** SQLite `DashboardRunStore`, interactive endpoints for
+  `dream` / `audit` / `blast-radius`, persisted run history, and sandboxed wireframe preview.
+* **Multi-cloud DevOps & CI:** `--cloud gcp|aws|local` templates (Cloud Run, AWS App Runner + ECR,
+  Docker Compose) and `--with-ci` GitHub Actions workflow template.
+* **`@nexus-agent-framework/ui` 1.1.0:** adds accessible, strict-CSP `Breadcrumb`, `Pagination`,
+  `DatePicker`, `CommandPalette`, and `BarChart`.
 
 ### 0.6.0 (2026-11-27)
 

@@ -34,7 +34,7 @@ def test_nexus_new_scaffolds_a_working_app(tmp_path: Path, monkeypatch: pytest.M
     main_py = app_dir / "src" / "demo_app" / "main.py"
     assert main_py.is_file()
     assert (app_dir / "src" / "demo_app" / "__init__.py").is_file()
-    assert "app, db = create_nexus_app(" in main_py.read_text(encoding="utf-8")
+    assert "app = create_nexus_app(" in main_py.read_text(encoding="utf-8")
 
     # The Dockerfile CMD points at that module, resolved against src/.
     dockerfile = (app_dir / "Dockerfile").read_text(encoding="utf-8")

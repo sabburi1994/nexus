@@ -6,9 +6,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AppShell,
   Badge,
+  BarChart,
+  Breadcrumb,
   Button,
   Card,
   Checkbox,
+  CommandPalette,
+  DatePicker,
   Dialog,
   EmptyState,
   ErrorState,
@@ -16,6 +20,7 @@ import {
   Input,
   LineChart,
   niceRange,
+  Pagination,
   RadioGroup,
   Select,
   Sheet,
@@ -434,5 +439,97 @@ describe("display components", () => {
     expect(screen.getByRole("alert").textContent).toContain("This could not be loaded");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe("v1.1.0 components (Breadcrumb, Pagination, DatePicker, CommandPalette, BarChart)", () => {
+  it("Breadcrumb renders landmark, clickable trail and aria-current on the active crumb", async () => {
+    const onHome = vi.fn();
+    render(
+      <Breadcrumb
+        items={[
+          { label: "Home", onClick: onHome },
+          { label: "Apps", href: "#apps" },
+          { label: "WatchHub" },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(onHome).toHaveBeenCalledOnce();
+    expect(screen.getByText("WatchHub").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("Pagination navigates pages, handles bounds and compresses long page lists with ellipsis", async () => {
+    const onPageChange = vi.fn();
+    render(<Pagination page={1} totalPages={10} onPageChange={onPageChange} />);
+    expect((screen.getByRole("button", { name: "Previous page" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Page 1" }).getAttribute("aria-current")).toBe("page");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(onPageChange).toHaveBeenCalledWith(2);
+    await userEvent.click(screen.getByRole("button", { name: "Page 10" }));
+    expect(onPageChange).toHaveBeenCalledWith(10);
+  });
+
+  it("DatePicker binds label, error, and quick preset buttons", async () => {
+    const onChange = vi.fn();
+    render(
+      <DatePicker
+        label="Settlement date"
+        value="2026-12-01"
+        onChange={onChange}
+        hint="UTC date"
+        presets={[
+          { label: "Today", value: "2026-12-13" },
+          { label: "Year end", value: "2026-12-31" },
+        ]}
+      />,
+    );
+    const input = screen.getByLabelText("Settlement date") as HTMLInputElement;
+    expect(input.type).toBe("date");
+    expect(input.value).toBe("2026-12-01");
+    await userEvent.click(screen.getByRole("button", { name: "Today" }));
+    expect(onChange).toHaveBeenCalledWith("2026-12-13");
+  });
+
+  it("CommandPalette filters commands, supports Arrow/Enter selection and closes on Escape", async () => {
+    const onClose = vi.fn();
+    const runAudit = vi.fn();
+    const runDream = vi.fn();
+    render(
+      <CommandPalette
+        open
+        onClose={onClose}
+        items={[
+          { id: "audit", label: "Run Security Audit", group: "Brownfield", shortcut: "A", onSelect: runAudit },
+          { id: "dream", label: "Generate App", group: "Squad", shortcut: "G", onSelect: runDream },
+        ]}
+      />,
+    );
+    const input = screen.getByRole("combobox");
+    await userEvent.type(input, "audit");
+    expect(screen.queryByText("Generate App")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(runAudit).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("BarChart renders SVG bars, target line and an accessible data table", () => {
+    render(
+      <BarChart
+        title="Monthly Spend"
+        seriesName="USD"
+        data={[
+          { label: "Oct", value: 12 },
+          { label: "Nov", value: 24 },
+          { label: "Dec", value: 18 },
+        ]}
+        target={{ value: 20, label: "Budget" }}
+      />,
+    );
+    const img = screen.getByRole("img");
+    expect(img.getAttribute("aria-label")).toContain("Monthly Spend: 3 bars");
+    expect(document.querySelectorAll(".nx-chart__bar")).toHaveLength(3);
+    expect(screen.getByRole("table", { name: "Monthly Spend" })).toBeTruthy();
   });
 });

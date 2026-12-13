@@ -44,16 +44,37 @@ class DevopsSpecification(BaseModel):
         return self.deploy_script_sh
 
 
-def render_platform_files(spec: DevopsSpecification, app_name: str) -> DevopsSpecification:
-    """Return ``spec`` with Terraform, Dockerfile and deploy script rendered from the platform templates."""
+def render_platform_files(
+    spec: DevopsSpecification,
+    app_name: str,
+    *,
+    target_cloud: str | None = None,
+) -> DevopsSpecification:
+    """Return ``spec`` with Terraform, Dockerfile and deploy script rendered for the target cloud."""
     secrets = tpl.runtime_secret_env_names(spec.runtime_secrets)
+    cloud = (target_cloud or spec.cloud_target or "gcp").strip().lower()
+    if cloud == "aws":
+        tf_main = tpl.render_aws_terraform_main(app_name, secrets)
+        tf_vars = tpl.render_aws_terraform_variables(app_name)
+        deploy_sh = tpl.render_aws_deploy_script(app_name)
+    elif cloud == "local":
+        tf_main = ""
+        tf_vars = ""
+        deploy_sh = tpl.render_local_deploy_script(app_name)
+    else:
+        cloud = "gcp"
+        tf_main = tpl.render_terraform_main(app_name, spec.needs_vertex_ai, secrets)
+        tf_vars = tpl.render_terraform_variables(app_name)
+        deploy_sh = tpl.render_deploy_script(app_name)
+
     return spec.model_copy(
         update={
+            "cloud_target": cloud,
             "runtime_secrets": secrets,
-            "terraform_main_tf": tpl.render_terraform_main(app_name, spec.needs_vertex_ai, secrets),
-            "terraform_variables_tf": tpl.render_terraform_variables(app_name),
+            "terraform_main_tf": tf_main,
+            "terraform_variables_tf": tf_vars,
             "dockerfile": tpl.render_dockerfile(),
-            "deploy_script_sh": tpl.render_deploy_script(app_name),
+            "deploy_script_sh": deploy_sh,
         }
     )
 
@@ -68,12 +89,19 @@ class DevopsEngineerAgent:
     def __init__(self, provider: BaseModelProvider) -> None:
         self.provider = provider
 
-    def build_infrastructure(self, proposal: ProductProposal, solution: SolutionBlueprint) -> DevopsSpecification:
+    def build_infrastructure(
+        self,
+        proposal: ProductProposal,
+        solution: SolutionBlueprint,
+        *,
+        target_cloud: str | None = None,
+    ) -> DevopsSpecification:
         """Generate deployment artifacts for the target cloud."""
+        effective_cloud = target_cloud or solution.cloud_provider
         prompt = f"""You are a Senior DevOps & Cloud Infrastructure Engineer.
 Prepare the deployment inputs for:
 App: {proposal.title} ({proposal.app_name})
-Cloud Target: {solution.cloud_provider}
+Cloud Target: {effective_cloud}
 Required Services: {", ".join(solution.integration_services)}
 
 Platform rules (already encoded in the Terraform template, do not restate them):
@@ -91,4 +119,4 @@ Leave `terraform_main_tf`, `terraform_variables_tf`, `dockerfile` and `deploy_sc
 """
         system = "You are an elite DevOps Engineer specializing in clean, least privilege serverless infrastructure."
         spec = self.provider.structured(prompt, DevopsSpecification, system_instruction=system)
-        return render_platform_files(spec, proposal.app_name)
+        return render_platform_files(spec, proposal.app_name, target_cloud=effective_cloud)

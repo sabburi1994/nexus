@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from typing import Any
 
@@ -11,7 +12,7 @@ class BudgetExceededError(Exception):
 
 
 class AgentContext:
-    """Manages working memory, message logs, and spend ledger for an agent run."""
+    """Manages working memory, message logs, and spend ledger for an agent run (thread-safe)."""
 
     def __init__(
         self,
@@ -25,21 +26,26 @@ class AgentContext:
         self.accumulated_cost_usd: float = 0.0
         self.total_input_tokens: int = 0
         self.total_output_tokens: int = 0
+        self._lock = threading.Lock()
 
     def record_usage(self, input_tokens: int, output_tokens: int, cost_usd: float) -> None:
         """Record model inference tokens and check budget ceiling."""
-        self.total_input_tokens += input_tokens
-        self.total_output_tokens += output_tokens
-        self.accumulated_cost_usd += cost_usd
+        with self._lock:
+            self.total_input_tokens += input_tokens
+            self.total_output_tokens += output_tokens
+            self.accumulated_cost_usd += cost_usd
+            current = self.accumulated_cost_usd
 
-        if self.accumulated_cost_usd > self.max_budget_usd:
+        if current > self.max_budget_usd:
             raise BudgetExceededError(
                 f"Agent session {self.session_id} exceeded max budget of ${self.max_budget_usd:.4f} "
-                f"(current cost: ${self.accumulated_cost_usd:.4f})"
+                f"(current cost: ${current:.4f})"
             )
 
     def add_user_message(self, text: str) -> None:
-        self.messages.append({"role": "user", "parts": [{"text": text}]})
+        with self._lock:
+            self.messages.append({"role": "user", "parts": [{"text": text}]})
 
     def add_model_message(self, text: str) -> None:
-        self.messages.append({"role": "model", "parts": [{"text": text}]})
+        with self._lock:
+            self.messages.append({"role": "model", "parts": [{"text": text}]})
