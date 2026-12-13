@@ -19,15 +19,43 @@ from nexus.teams.it_pack.platform_templates import (
     render_backend_requirements,
     render_dockerfile,
     render_dockerignore,
+    render_github_actions_ci,
 )
 
 
-def check_ai_cmd(model: str = "gemini-3.8-flash", project: str | None = None) -> int:
-    """Verify connectivity to Google Cloud Vertex AI and Gemini 3.8 Flash."""
+def check_ai_cmd(
+    model: str | None = "gemini-3.8-flash",
+    project: str | None = None,
+    provider_name: str = "vertex",
+    base_url: str | None = None,
+) -> int:
+    """Verify connectivity to the configured AI model provider (Vertex AI, Gemini, OpenAI, Anthropic, Ollama, Mock)."""
+    normalized = provider_name.strip().lower()
+    if normalized != "vertex":
+        from nexus.providers.factory import create_provider
+
+        print(f"--- Checking Nexus AI Connection ---\nProvider: {normalized}\nModel: {model or '(provider default)'}")
+        if base_url:
+            print(f"Base URL: {base_url}")
+        try:
+            provider = create_provider(normalized, model=model, base_url=base_url)
+            provider_resp = provider.generate("Hello from Nexus Framework. Reply with OK in one short sentence.")
+            print(f"SUCCESS: Provider '{provider.name}' responded!")
+            print(f'"{provider_resp.text}"')
+            print(
+                f"Usage: {provider_resp.input_tokens} input tokens, {provider_resp.output_tokens} output tokens. "
+                f"Cost: ${provider_resp.cost_usd:.6f} USD"
+            )
+            return 0
+        except Exception as exc:
+            print(f"FAIL: Call to provider '{normalized}' failed: {exc}")
+            return 1
+
+    resolved_model = model or "gemini-3.8-flash"
     project_id = project or find_gcp_project()
     token = get_gcp_access_token()
 
-    print(f"--- Checking Nexus AI Connection ---\nProject: {project_id}\nModel: {model}")
+    print(f"--- Checking Nexus AI Connection ---\nProject: {project_id}\nModel: {resolved_model}")
 
     if not token and not os.getenv("GEMINI_API_KEY"):
         print("FAIL: No GCP OAuth access token or GEMINI_API_KEY available.")
@@ -38,7 +66,7 @@ def check_ai_cmd(model: str = "gemini-3.8-flash", project: str | None = None) ->
         print("Acquired GCP bearer token (cached).")
 
     try:
-        client = GeminiClient(project_id=project_id, default_model=model)
+        client = GeminiClient(project_id=project_id, default_model=resolved_model)
         start_msg = "Hello from Nexus Framework. Confirm you are Gemini 3.8 Flash in one sentence."
         resp = client.generate(start_msg)
         print("SUCCESS: Vertex AI responded!")
@@ -52,13 +80,18 @@ def check_ai_cmd(model: str = "gemini-3.8-flash", project: str | None = None) ->
         return 1
 
 
-def run_doctor_cmd() -> int:
-    """Run diagnostics on environment, SDKs, tools, and cloud connectivity."""
+def run_doctor_cmd(
+    provider_name: str = "vertex",
+    model: str | None = None,
+    base_url: str | None = None,
+) -> int:
+    """Run diagnostics on environment, SDKs, tools, and AI provider connectivity."""
     import shutil
     import subprocess
 
     from nexus import __version__
 
+    normalized = provider_name.strip().lower()
     print(f"=== Nexus Framework Doctor (v{__version__}) ===\n")
     all_ok = True
 
@@ -92,27 +125,49 @@ def run_doctor_cmd() -> int:
     else:
         print("  [INFO] Terraform CLI: Not found in PATH (DevOps agent can generate IaC without local CLI)")
 
-    # 4. Google Cloud ADC & Project
-    project_id = find_gcp_project()
-    token = get_gcp_access_token()
-    if token:
-        print(f"  [PASS] Google Cloud ADC: Authenticated (Project: {project_id or 'not set; export GCP_PROJECT_ID'})")
-    elif os.getenv("GEMINI_API_KEY"):
-        print("  [PASS] Gemini API Key: Configured in environment")
+    # 4. Docker (optional for sandboxed test execution)
+    docker_bin = shutil.which("docker")
+    if docker_bin:
+        print(f"  [PASS] Docker CLI: Found at {docker_bin} (enables --sandbox docker)")
     else:
-        print("  [FAIL] Google Cloud Auth: No ADC token or GEMINI_API_KEY found")
-        all_ok = False
+        print("  [INFO] Docker CLI: Not found in PATH (optional; needed only for --sandbox docker)")
 
-    # 5. Vertex AI Gemini 3.8 Flash connectivity
-    try:
-        client = GeminiClient(project_id=project_id, default_model="gemini-3.8-flash")
-        resp = client.generate("Ping")
-        print(
-            f"  [PASS] Vertex AI Connectivity: Gemini 3.8 Flash operational (Latency: low, Cost: ${resp.cost_usd:.6f})"
-        )
-    except Exception as e:
-        print(f"  [FAIL] Vertex AI Connectivity: {e}")
-        all_ok = False
+    # 5. Provider auth & connectivity
+    if normalized == "vertex":
+        project_id = find_gcp_project()
+        token = get_gcp_access_token()
+        if token:
+            print(
+                f"  [PASS] Google Cloud ADC: Authenticated (Project: {project_id or 'not set; export GCP_PROJECT_ID'})"
+            )
+        elif os.getenv("GEMINI_API_KEY"):
+            print("  [PASS] Gemini API Key: Configured in environment")
+        else:
+            print("  [FAIL] Google Cloud Auth: No ADC token or GEMINI_API_KEY found")
+            all_ok = False
+
+        try:
+            client = GeminiClient(project_id=project_id, default_model=model or "gemini-3.8-flash")
+            resp = client.generate("Ping")
+            print(
+                f"  [PASS] Vertex AI Connectivity: {resp.model} operational (Latency: low, Cost: ${resp.cost_usd:.6f})"
+            )
+        except Exception as e:
+            print(f"  [FAIL] Vertex AI Connectivity: {e}")
+            all_ok = False
+    else:
+        from nexus.providers.factory import create_provider
+
+        try:
+            provider = create_provider(normalized, model=model, base_url=base_url)
+            provider_resp = provider.generate("Ping")
+            print(
+                f"  [PASS] Provider Connectivity ({provider.name}): {provider_resp.model} operational "
+                f"(Cost: ${provider_resp.cost_usd:.6f})"
+            )
+        except Exception as e:
+            print(f"  [FAIL] Provider Connectivity ({normalized}): {e}")
+            all_ok = False
 
     # 6. Monorepo packages status
     packages_dir = Path(__file__).resolve().parent.parent.parent.parent / "packages"
@@ -152,7 +207,7 @@ from fastapi import Depends
 from nexus.ai import GeminiClient
 from nexus.api import create_nexus_app{auth_import}
 
-app, db = create_nexus_app(
+app = create_nexus_app(
     title="{app_name}",
     description="{app_name} service powered by the Nexus Framework",
 )
@@ -244,6 +299,7 @@ def scaffold_new_app(
     *,
     with_migrations: bool = False,
     with_auth: bool = False,
+    with_ci: bool = False,
 ) -> Path:
     """Scaffold a new microservice/app powered by the Nexus Framework.
 
@@ -283,6 +339,8 @@ def scaffold_new_app(
     if with_auth:
         files[f"src/{package}/auth.py"] = render_auth_module()
         files["tests/test_auth.py"] = _scaffold_auth_test_py(package)
+    if with_ci:
+        files[".github/workflows/ci.yml"] = render_github_actions_ci(app_name, include_frontend=False)
 
     for rel, content in files.items():
         dest = target / rel
@@ -295,14 +353,18 @@ def scaffold_new_app(
     return target
 
 
-def build_mcp_server() -> Any:
-    """Build and configure the embedded Nexus MCP Server with core & Stage 1–3 tools."""
-    from nexus.brownfield import AstDependencyMapper, CodebaseAuditor
+def build_mcp_server(workspace_root: Path | None = None) -> Any:
+    """Build and configure the embedded Nexus MCP Server with tools, resources, and prompts."""
+    import json
+
+    from nexus.brownfield import AstDependencyMapper, BrownfieldRefactorer, CodebaseAuditor
+    from nexus.dashboard.telemetry import event_bus
     from nexus.metrics.roi import RoiCalculator
-    from nexus.orchestrator.mcp import NexusMcpServer
+    from nexus.orchestrator.mcp import McpPrompt, McpPromptArgument, McpResource, NexusMcpServer
     from nexus.security import GuardrailManager, check_prompt_injection, sanitize_text
     from nexus.tools.base import Tool, ToolPermission
 
+    root = (workspace_root or Path.cwd()).resolve()
     server = NexusMcpServer(name="nexus-mcp", version=__version__)
 
     def check_ai_tool(model: str = "gemini-3.8-flash") -> dict[str, str]:
@@ -317,10 +379,15 @@ def build_mcp_server() -> Any:
         return report.model_dump()
 
     def blast_radius_tool(target: str, path: str = ".") -> dict[str, Any]:
-        """Compute AST direct/indirect dependents and impacted tests for a target module."""
+        """Compute full-stack (Python + TypeScript) AST dependents and impacted tests for a target module."""
         mapper = AstDependencyMapper(path)
         mapper.scan_codebase()
         return mapper.compute_blast_radius(target).model_dump()
+
+    def plan_refactor_tool(task: str, target: str = "src/main.py", path: str = ".") -> dict[str, Any]:
+        """Compute blast radius and dry-run surgical refactor plan without modifying disk."""
+        plan = BrownfieldRefactorer(path).plan_refactor(task, primary_target=target)
+        return plan.model_dump()
 
     def guardrail_tool(text: str) -> dict[str, Any]:
         """Check prompt injection risk and sanitize leaked credentials or PII."""
@@ -342,14 +409,164 @@ def build_mcp_server() -> Any:
     server.register_tool(Tool(fn=check_ai_tool, name="nexus_check_ai", permission=ToolPermission.READ_ONLY))
     server.register_tool(Tool(fn=audit_repo_tool, name="nexus_audit", permission=ToolPermission.READ_ONLY))
     server.register_tool(Tool(fn=blast_radius_tool, name="nexus_blast_radius", permission=ToolPermission.READ_ONLY))
+    server.register_tool(Tool(fn=plan_refactor_tool, name="nexus_plan_refactor", permission=ToolPermission.READ_ONLY))
     server.register_tool(Tool(fn=guardrail_tool, name="nexus_guardrail", permission=ToolPermission.READ_ONLY))
     server.register_tool(Tool(fn=roi_tool, name="nexus_roi", permission=ToolPermission.READ_ONLY))
+
+    # MCP Resources (read-only workspace & telemetry snapshots)
+    server.register_resource(
+        McpResource(
+            uri="nexus://status",
+            name="Nexus Server Status",
+            description="Framework version, registered tools, and workspace root.",
+            mime_type="application/json",
+            reader=lambda: json.dumps(
+                {
+                    "framework_version": __version__,
+                    "workspace": str(root),
+                    "tools": sorted(server.tools.keys()),
+                },
+                indent=2,
+            ),
+        )
+    )
+    server.register_resource(
+        McpResource(
+            uri="nexus://telemetry/events",
+            name="Recent Telemetry Events",
+            description="Latest agent squad telemetry events emitted in this process.",
+            mime_type="application/json",
+            reader=lambda: json.dumps(event_bus.get_history(50), indent=2),
+        )
+    )
+    server.register_resource(
+        McpResource(
+            uri="nexus://workspace/architecture",
+            name="Workspace Architecture Doc",
+            description="Reads docs/ARCHITECTURE.md from the active workspace if present.",
+            mime_type="text/markdown",
+            reader=lambda: (
+                (root / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
+                if (root / "docs" / "ARCHITECTURE.md").is_file()
+                else "# Architecture\n\nNo docs/ARCHITECTURE.md found in this workspace."
+            ),
+        )
+    )
+    server.register_resource(
+        McpResource(
+            uri="nexus://workspace/graph",
+            name="Full-Stack Dependency Graph Summary",
+            description="Summary of Python and TypeScript/JS files and symbols indexed in the workspace.",
+            mime_type="application/json",
+            reader=lambda: json.dumps(AstDependencyMapper(root).scan_codebase(), indent=2),
+        )
+    )
+
+    # MCP Prompts (guided workflows)
+    server.register_prompt(
+        McpPrompt(
+            name="nexus_security_audit",
+            description="Run a structured security, guardrail, and test-health audit of a repository.",
+            arguments=(McpPromptArgument(name="path", description="Repository path to audit", required=False),),
+            renderer=lambda args: [
+                {
+                    "role": "user",
+                    "content": {
+                        "type": "text",
+                        "text": (
+                            f"Run `nexus_audit` on `{args.get('path', '.')}` and summarize all CRITICAL/HIGH findings, "
+                            "missing AI guardrails, and test coverage gaps with concrete remediation steps."
+                        ),
+                    },
+                }
+            ],
+        )
+    )
+    server.register_prompt(
+        McpPrompt(
+            name="nexus_safe_refactor",
+            description="Analyze full-stack blast radius and synthesize a dry-run surgical refactor plan.",
+            arguments=(
+                McpPromptArgument(name="task", description="Refactoring goal", required=True),
+                McpPromptArgument(name="target", description="Primary file path to modify", required=True),
+            ),
+            renderer=lambda args: [
+                {
+                    "role": "user",
+                    "content": {
+                        "type": "text",
+                        "text": (
+                            f"First call `nexus_blast_radius` for `{args.get('target', 'src/main.py')}` to map impacted "
+                            "Python modules, FastAPI routes, TypeScript callers, and tests. Then call "
+                            f"`nexus_plan_refactor` for task: {args.get('task', 'refactor target safely')}."
+                        ),
+                    },
+                }
+            ],
+        )
+    )
+    server.register_prompt(
+        McpPrompt(
+            name="nexus_feature_evolution",
+            description="Plan a Day-2 full-stack feature addition with Alembic migration and regression tests.",
+            arguments=(McpPromptArgument(name="feature", description="Feature description", required=True),),
+            renderer=lambda args: [
+                {
+                    "role": "user",
+                    "content": {
+                        "type": "text",
+                        "text": (
+                            f"Plan a Day-2 evolution for feature: {args.get('feature', '')}. "
+                            "Inspect `nexus://workspace/architecture` and `nexus://workspace/graph`, "
+                            "identify schema, API, UI, and test impacts, and propose a safe migration."
+                        ),
+                    },
+                }
+            ],
+        )
+    )
     return server
 
 
-def run_mcp_server() -> None:
-    """Run the embedded Model Context Protocol (MCP) server for Claude Code and Cursor."""
-    build_mcp_server().run_stdio()
+def run_mcp_server(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8765) -> None:
+    """Run the embedded Model Context Protocol (MCP) server over stdio or Streamable HTTP."""
+    server = build_mcp_server()
+    if transport == "http":
+        print(f"--- Nexus MCP Server (Streamable HTTP) listening on http://{host}:{port}/mcp ---")
+        server.run_http(host=host, port=port)
+    else:
+        server.run_stdio()
+
+
+def parse_role_models(
+    specs: list[str] | None,
+    *,
+    default_base_url: str | None = None,
+) -> dict[str, Any]:
+    """Parse repeatable ``--role-model role=provider[:model]`` flags into provider instances."""
+    if not specs:
+        return {}
+    from nexus.providers.factory import create_provider
+    from nexus.teams.it_pack.team import VALID_ROLE_NAMES
+
+    mapping: dict[str, Any] = {}
+    for raw in specs:
+        if "=" not in raw:
+            raise ValueError(f"Invalid --role-model {raw!r}: expected 'role=provider' or 'role=provider:model'.")
+        role, target = raw.split("=", 1)
+        role = role.strip().lower()
+        if role not in VALID_ROLE_NAMES:
+            raise ValueError(f"Unknown role {role!r} in --role-model. Valid roles: {', '.join(VALID_ROLE_NAMES)}.")
+        if ":" in target:
+            prov_name, model_id = target.split(":", 1)
+        else:
+            prov_name, model_id = target, None
+        mapping[role] = create_provider(
+            prov_name.strip(),
+            model=model_id.strip() if model_id else None,
+            base_url=default_base_url,
+        )
+    return mapping
 
 
 def dream_cmd(
@@ -362,18 +579,30 @@ def dream_cmd(
     model: str | None = None,
     base_url: str | None = None,
     with_auth: bool = False,
+    with_ci: bool = False,
+    target_cloud: str = "gcp",
+    check_frontend: bool = False,
+    sandbox: str = "none",
+    role_models: list[str] | None = None,
+    checkpoint_dir: Path | None = None,
+    resume_from: str | None = None,
+    parallel_stages: bool = True,
 ) -> None:
     """Run the Nexus Core IT Pack to convert an idea into a complete software project."""
     from nexus.providers.factory import create_provider
-    from nexus.qa.runner import DEFAULT_TEST_TIMEOUT_S
+    from nexus.qa.runner import DEFAULT_TEST_TIMEOUT_S, SandboxMode
     from nexus.teams.it_pack.team import DEFAULT_SQUAD_BUDGET_USD, NexusITTeam
 
     provider = create_provider(provider_name, model=model, base_url=base_url)
+    role_providers = parse_role_models(role_models, default_base_url=base_url)
+    sandbox_mode: SandboxMode = "docker" if sandbox == "docker" else "none"
 
     print("--- Nexus Core IT Squad Activated ---")
     print(f'Goal: "{idea}"')
     print(f"Provider: {provider.name}" + (f" ({model})" if model else ""))
-    print("Assignees: Business Analyst, Engineering Manager, UI/UX Designer, Backend Engineer, QA Engineer\n")
+    if role_providers:
+        print("Role overrides: " + ", ".join(f"{r}={p.name}" for r, p in role_providers.items()))
+    print("Assignees: Business Analyst, Solution Architect, Data Architect, UI/UX Designer, Full-Stack, DevOps, QA\n")
 
     team = NexusITTeam(
         provider=provider,
@@ -381,20 +610,78 @@ def dream_cmd(
         run_generated_tests=run_tests,
         test_timeout_s=DEFAULT_TEST_TIMEOUT_S if test_timeout_s is None else test_timeout_s,
         include_auth=with_auth,
+        role_providers=role_providers or None,
+        sandbox=sandbox_mode,
+        check_frontend=check_frontend,
+        include_ci=with_ci,
+        parallel_stages=parallel_stages,
     )
-    project = team.build_from_idea(idea, output_dir=output_dir)
+    project = team.build_from_idea(
+        idea,
+        target_cloud=target_cloud,
+        output_dir=output_dir,
+        checkpoint_dir=checkpoint_dir,
+        resume_from=resume_from,
+    )
 
     print("\n=== Project Delivered! ===")
     print(f"App: {project.proposal.title} ({project.proposal.app_name})")
     print(f"Tagline: {project.proposal.tagline}")
     print(f"Output Directory: {project.output_path}")
     print(f"Stories: {len(project.proposal.user_stories)} user stories defined")
-    print(f"Cloud Target: {project.solution.cloud_provider.upper()} ({project.solution.compute_pattern})")
+    print(f"Cloud Target: {project.devops.cloud_target.upper()} ({project.solution.compute_pattern})")
     print(f"Data Schema: {project.data_architecture.database_engine} ({len(project.data_architecture.tables)} tables)")
     print(f"UI Component: {project.ui.component_name}.tsx")
     tests = project.test_run.summary if project.test_run is not None else "generated tests not executed"
     print(f"QA Gate: {'PASS' if project.qa_passed else 'FAIL'} ({tests})")
+    if project.frontend_run is not None:
+        print(f"Frontend Gate: {'PASS' if project.frontend_run.passed else 'FAIL'} ({project.frontend_run.summary})")
+    if project.checkpoint_path:
+        print(f"Checkpoint: {project.checkpoint_path}")
     print(f"Model spend: ${project.cost_usd:.4f} of ${project.budget_usd:.2f} budget")
+
+
+def evolve_cmd(
+    feature: str,
+    app_dir: Path,
+    *,
+    provider_name: str = "vertex",
+    model: str | None = None,
+    base_url: str | None = None,
+    dry_run: bool = False,
+    run_tests: bool = True,
+    max_budget_usd: float | None = None,
+    sandbox: str = "none",
+) -> int:
+    """Evolve an existing Nexus application workspace with a Day-2 feature + Alembic migration."""
+    from nexus.providers.factory import create_provider
+    from nexus.qa.runner import SandboxMode
+    from nexus.teams.it_pack.evolver import DEFAULT_EVOLVE_BUDGET_USD, AppEvolver
+
+    provider = create_provider(provider_name, model=model, base_url=base_url)
+    sandbox_mode: SandboxMode = "docker" if sandbox == "docker" else "none"
+    evolver = AppEvolver(
+        provider=provider,
+        max_budget_usd=DEFAULT_EVOLVE_BUDGET_USD if max_budget_usd is None else max_budget_usd,
+        run_tests=run_tests,
+        sandbox=sandbox_mode,
+    )
+    res = evolver.evolve(app_dir, feature, dry_run=dry_run)
+    print(f"--- Nexus Day-2 Evolution ({'DRY-RUN' if dry_run else 'APPLIED'}) ---")
+    print(f"Workspace : {res.app_dir}")
+    print(f"Summary   : {res.summary}")
+    if dry_run:
+        print(f"Changed   : {len(res.diffs)} files")
+        for rel, diff in res.diffs.items():
+            print(f"\n--- {rel} ---\n{diff[:1200]}")
+    else:
+        print(f"Written   : {', '.join(res.files_written)}")
+        if res.migration_file:
+            print(f"Migration : {res.migration_file}")
+        if res.test_run is not None:
+            print(f"Tests     : {res.test_run.summary} (healing cycles: {res.healing_cycles})")
+    print(f"Spend     : ${res.cost_usd:.4f} USD")
+    return 0 if res.passed else 1
 
 
 def run_dashboard_cmd(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = True) -> None:
@@ -520,9 +807,15 @@ def main() -> None:
     subparsers = parser.add_subparsers(dest="command")
 
     # check-ai
-    ai_parser = subparsers.add_parser("check-ai", help="Verify Vertex AI & Gemini 3.8 Flash connectivity.")
-    ai_parser.add_argument("--model", default="gemini-3.8-flash", help="Model ID")
-    ai_parser.add_argument("--project", default=None, help="GCP Project ID")
+    ai_parser = subparsers.add_parser("check-ai", help="Verify AI model provider connectivity.")
+    ai_parser.add_argument(
+        "--provider",
+        default="vertex",
+        help="Model provider: vertex, gemini, openai, anthropic, ollama, or mock (default: vertex)",
+    )
+    ai_parser.add_argument("--model", default=None, help="Model ID override")
+    ai_parser.add_argument("--project", default=None, help="GCP Project ID (vertex)")
+    ai_parser.add_argument("--base-url", default=None, help="Custom API base URL (ollama, vLLM, gateways)")
 
     # new
     new_parser = subparsers.add_parser("new", help="Scaffold a new Nexus application.")
@@ -530,18 +823,34 @@ def main() -> None:
     new_parser.add_argument("--output-dir", default=".", help="Directory where app will be created")
     new_parser.add_argument("--with-migrations", action="store_true", help="Include Alembic migration scaffold")
     new_parser.add_argument("--with-auth", action="store_true", help="Include HS256 bearer auth starter and tests")
+    new_parser.add_argument("--with-ci", action="store_true", help="Include GitHub Actions CI workflow")
 
     # mcp
-    subparsers.add_parser(
+    mcp_parser = subparsers.add_parser(
         "mcp",
         help="Start embedded Model Context Protocol (MCP) server for Claude Code & Cursor.",
     )
+    mcp_parser.add_argument(
+        "--transport",
+        choices=("stdio", "http"),
+        default="stdio",
+        help="MCP transport: stdio (default) or Streamable HTTP",
+    )
+    mcp_parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address (for --transport http)")
+    mcp_parser.add_argument("--port", type=int, default=8765, help="HTTP port (for --transport http)")
 
     # doctor
-    subparsers.add_parser(
+    doctor_parser = subparsers.add_parser(
         "doctor",
-        help="Run comprehensive health check on environment, GCP, AI, and tools.",
+        help="Run comprehensive health check on environment, GCP, AI providers, and tools.",
     )
+    doctor_parser.add_argument(
+        "--provider",
+        default="vertex",
+        help="Model provider to test: vertex, gemini, openai, anthropic, ollama, or mock (default: vertex)",
+    )
+    doctor_parser.add_argument("--model", default=None, help="Model ID override")
+    doctor_parser.add_argument("--base-url", default=None, help="Custom API base URL")
 
     # dream
     dream_parser = subparsers.add_parser(
@@ -572,6 +881,67 @@ def main() -> None:
     )
     dream_parser.add_argument(
         "--with-auth", action="store_true", help="Include HS256 bearer auth starter (backend/src/auth.py)"
+    )
+    dream_parser.add_argument(
+        "--with-ci", action="store_true", help="Generate .github/workflows/ci.yml for the scaffolded app"
+    )
+    dream_parser.add_argument(
+        "--cloud",
+        choices=("gcp", "aws", "local"),
+        default="gcp",
+        help="Target deployment platform: gcp (Cloud Run), aws (App Runner), or local (Docker Compose)",
+    )
+    dream_parser.add_argument(
+        "--check-frontend",
+        action="store_true",
+        help="Run tsc --noEmit + vite build in QA and self-heal frontend errors",
+    )
+    dream_parser.add_argument(
+        "--sandbox",
+        choices=("none", "docker"),
+        default="none",
+        help="Test execution isolation: none (host subprocess) or docker (ephemeral networkless container)",
+    )
+    dream_parser.add_argument(
+        "--role-model",
+        action="append",
+        default=None,
+        help="Override provider/model per role, e.g. --role-model qa=anthropic:claude-sonnet-4-5 (repeatable)",
+    )
+    dream_parser.add_argument(
+        "--checkpoint-dir",
+        default=None,
+        help="Persist per-stage checkpoints to this directory for resumable runs",
+    )
+    dream_parser.add_argument(
+        "--resume-from",
+        default=None,
+        help="Resume a checkpointed run from stage: proposal, solution, data_architecture, ui, fullstack, devops, qa",
+    )
+    dream_parser.add_argument(
+        "--sequential",
+        action="store_true",
+        help="Disable concurrent execution of independent stages",
+    )
+
+    # evolve (Day-2 feature addition)
+    evolve_parser = subparsers.add_parser(
+        "evolve",
+        help="Add a new feature + Alembic migration + tests to an existing Nexus workspace.",
+    )
+    evolve_parser.add_argument("feature", help="Natural-language description of the feature to add")
+    evolve_parser.add_argument("--dir", default=".", help="Existing Nexus application directory (default: .)")
+    evolve_parser.add_argument("--provider", default="vertex", help="Model provider (default: vertex)")
+    evolve_parser.add_argument("--model", default=None, help="Model ID override")
+    evolve_parser.add_argument("--base-url", default=None, help="Custom API base URL")
+    evolve_parser.add_argument("--dry-run", action="store_true", help="Print unified diffs without writing files")
+    evolve_parser.add_argument("--no-run-tests", action="store_true", help="Skip running pytest after applying changes")
+    evolve_parser.add_argument("--max-budget-usd", type=float, default=None, help="Spend cap for evolution run")
+    evolve_parser.add_argument(
+        "--sandbox",
+        choices=("none", "docker"),
+        default="none",
+        help="Test execution sandbox mode",
     )
 
     # dashboard / ui
@@ -621,7 +991,14 @@ def main() -> None:
 
     args = parser.parse_args()
     if args.command == "check-ai":
-        sys.exit(check_ai_cmd(model=args.model, project=args.project))
+        sys.exit(
+            check_ai_cmd(
+                model=args.model,
+                project=args.project,
+                provider_name=args.provider,
+                base_url=args.base_url,
+            )
+        )
     elif args.command == "new":
         try:
             scaffold_new_app(
@@ -629,14 +1006,15 @@ def main() -> None:
                 Path(args.output_dir),
                 with_migrations=args.with_migrations,
                 with_auth=args.with_auth,
+                with_ci=args.with_ci,
             )
         except (ValueError, FileExistsError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(2)
     elif args.command == "mcp":
-        run_mcp_server()
+        run_mcp_server(transport=args.transport, host=args.host, port=args.port)
     elif args.command == "doctor":
-        sys.exit(run_doctor_cmd())
+        sys.exit(run_doctor_cmd(provider_name=args.provider, model=args.model, base_url=args.base_url))
     elif args.command == "dream":
         dream_cmd(
             args.idea,
@@ -648,6 +1026,28 @@ def main() -> None:
             model=args.model,
             base_url=args.base_url,
             with_auth=args.with_auth,
+            with_ci=args.with_ci,
+            target_cloud=args.cloud,
+            check_frontend=args.check_frontend,
+            sandbox=args.sandbox,
+            role_models=args.role_model,
+            checkpoint_dir=Path(args.checkpoint_dir) if args.checkpoint_dir else None,
+            resume_from=args.resume_from,
+            parallel_stages=not args.sequential,
+        )
+    elif args.command == "evolve":
+        sys.exit(
+            evolve_cmd(
+                args.feature,
+                Path(args.dir),
+                provider_name=args.provider,
+                model=args.model,
+                base_url=args.base_url,
+                dry_run=args.dry_run,
+                run_tests=not args.no_run_tests,
+                max_budget_usd=args.max_budget_usd,
+                sandbox=args.sandbox,
+            )
         )
     elif args.command in ("dashboard", "ui"):
         run_dashboard_cmd(host=args.host, port=args.port, open_browser=not args.no_browser)

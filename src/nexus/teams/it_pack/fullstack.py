@@ -109,7 +109,17 @@ Current `backend_models_py` (src/backend_models.py):
 {current_spec.backend_models_py[:4000]}
 ```
 
-Apply targeted surgical corrections to `backend_main_py`, `backend_models_py`, `frontend_app_tsx`, and `frontend_api_client_ts` so that all endpoints, health checks, and schemas pass QA verification.
+Current `frontend_app_tsx` (frontend/src/App.tsx):
+```tsx
+{current_spec.frontend_app_tsx[:4000]}
+```
+
+Current `frontend_api_client_ts` (frontend/src/api.ts):
+```ts
+{current_spec.frontend_api_client_ts[:3000]}
+```
+
+Apply targeted surgical corrections to `backend_main_py`, `backend_models_py`, `frontend_app_tsx`, and `frontend_api_client_ts` so that all endpoints, health checks, schemas, and TypeScript/React UI builds pass QA verification.
 
 {BACKEND_LAYOUT_RULES}
 """

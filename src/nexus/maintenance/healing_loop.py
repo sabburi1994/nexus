@@ -24,14 +24,23 @@ logger = logging.getLogger("nexus.maintenance.healing_loop")
 TestRunner = Callable[["FullStackSpecification", "QaSpecification"], TestRunResult]
 """Writes the given code to a workspace, runs its generated pytest suite and returns the result."""
 
+FrontendRunner = Callable[["FullStackSpecification"], TestRunResult]
+"""Runs frontend typecheck/build verification on the generated React workspace."""
 
-def qa_gate_passed(qa: QaSpecification, test_run: TestRunResult | None) -> bool:
-    """QA gate: the generated tests must pass when they were run, and QA's own review must pass.
+
+def qa_gate_passed(
+    qa: QaSpecification,
+    test_run: TestRunResult | None,
+    frontend_run: TestRunResult | None = None,
+) -> bool:
+    """QA gate: backend tests (and frontend checks when enabled) must pass, and QA's review must pass.
 
     Without a real test run (no workspace on disk, or execution disabled) only QA's self
     reported ``passed_preflight`` is available.
     """
     if test_run is not None and not test_run.passed:
+        return False
+    if frontend_run is not None and not frontend_run.passed:
         return False
     return qa.passed_preflight
 
@@ -58,6 +67,8 @@ class SelfHealingReport(BaseModel):
     tests_executed: bool = Field(default=False, description="True if the generated suite was run for real")
     initial_test_run: TestRunResult | None = None
     final_test_run: TestRunResult | None = None
+    initial_frontend_run: TestRunResult | None = None
+    final_frontend_run: TestRunResult | None = None
 
 
 class ClosedLoopHealer:
@@ -89,21 +100,35 @@ class ClosedLoopHealer:
         qa_agent: QaEngineerAgent,
         test_runner: TestRunner | None = None,
         initial_test_run: TestRunResult | None = None,
+        frontend_runner: FrontendRunner | None = None,
+        initial_frontend_run: TestRunResult | None = None,
     ) -> tuple[FullStackSpecification, QaSpecification, SelfHealingReport]:
         """
         Check the QA gate and heal the code until it passes or max cycles are reached.
 
-        ``initial_test_run`` avoids running the suite twice when the caller already ran it.
+        ``initial_test_run`` and ``initial_frontend_run`` avoid running checks twice when the
+        caller already executed them.
         """
-        report = SelfHealingReport(tests_executed=test_runner is not None or initial_test_run is not None)
+        report = SelfHealingReport(
+            tests_executed=test_runner is not None
+            or initial_test_run is not None
+            or frontend_runner is not None
+            or initial_frontend_run is not None
+        )
 
         test_run = initial_test_run
         if test_run is None and test_runner is not None:
             test_run = test_runner(fullstack, qa)
+        frontend_run = initial_frontend_run
+        if frontend_run is None and frontend_runner is not None:
+            frontend_run = frontend_runner(fullstack)
+
         report.initial_test_run = test_run
         report.final_test_run = test_run
+        report.initial_frontend_run = frontend_run
+        report.final_frontend_run = frontend_run
 
-        if qa_gate_passed(qa, test_run):
+        if qa_gate_passed(qa, test_run, frontend_run):
             logger.info("QA gate already passed; no healing required.")
             report.was_healing_required = False
             report.resolved = True
@@ -112,7 +137,13 @@ class ClosedLoopHealer:
         report.was_healing_required = True
         logger.warning(
             "QA gate failed (%s). Initiating Closed-Loop Self-Healing...",
-            test_run.summary if test_run is not None else "self reported preflight",
+            test_run.summary
+            if (test_run is not None and not test_run.passed)
+            else (
+                frontend_run.summary
+                if (frontend_run is not None and not frontend_run.passed)
+                else "self reported preflight"
+            ),
         )
 
         current_fullstack = fullstack
@@ -128,12 +159,17 @@ class ClosedLoopHealer:
                 )
             )
 
-            # 1. Diagnose the failure: real pytest output when the suite was run.
-            error_msg, stack_trace = self._failure_context(current_qa, test_run)
+            # 1. Diagnose the failure: real pytest and/or frontend build output when executed.
+            error_msg, stack_trace = self._failure_context(current_qa, test_run, frontend_run)
+            context_snippet = (
+                current_fullstack.frontend_app_tsx[:1200]
+                if (frontend_run is not None and not frontend_run.passed and (test_run is None or test_run.passed))
+                else current_fullstack.backend_main_py[:1000]
+            )
             diagnosis = self.healer.diagnose_failure(
                 error_message=error_msg,
                 stack_trace=stack_trace,
-                context_snippet=current_fullstack.backend_main_py[:1000],
+                context_snippet=context_snippet,
             )
 
             # 2. Instruct Full-Stack Engineer to apply patch
@@ -143,7 +179,7 @@ class ClosedLoopHealer:
                 diagnosis=diagnosis,
             )
 
-            # 3. Re-verify with QA Engineer, then run the (regenerated) suite for real.
+            # 3. Re-verify with QA Engineer, then run backend/frontend verification for real.
             re_verified_qa = qa_agent.verify_and_test(
                 proposal=proposal,
                 solution=solution,
@@ -151,11 +187,15 @@ class ClosedLoopHealer:
             )
             if test_runner is not None:
                 test_run = test_runner(patched_fullstack, re_verified_qa)
-            passed = qa_gate_passed(re_verified_qa, test_run)
+            if frontend_runner is not None:
+                frontend_run = frontend_runner(patched_fullstack)
+            passed = qa_gate_passed(re_verified_qa, test_run, frontend_run)
 
             details = f"Cycle {cycle}: Verdict = {'PASS' if passed else 'FAIL'}"
             if test_run is not None:
-                details += f" ({test_run.summary})"
+                details += f" (backend: {test_run.summary})"
+            if frontend_run is not None:
+                details += f" (frontend: {'PASS' if frontend_run.passed else 'FAIL'})"
             attempt = HealingAttempt(
                 attempt_number=cycle,
                 diagnosis=diagnosis,
@@ -166,6 +206,7 @@ class ClosedLoopHealer:
             )
             report.attempts.append(attempt)
             report.final_test_run = test_run
+            report.final_frontend_run = frontend_run
 
             current_fullstack = patched_fullstack
             current_qa = re_verified_qa
@@ -191,13 +232,22 @@ class ClosedLoopHealer:
         return current_fullstack, current_qa, report
 
     @staticmethod
-    def _failure_context(qa: QaSpecification, test_run: TestRunResult | None) -> tuple[str, str]:
+    def _failure_context(
+        qa: QaSpecification,
+        test_run: TestRunResult | None,
+        frontend_run: TestRunResult | None = None,
+    ) -> tuple[str, str]:
         """Error message and trace for the diagnosis prompt."""
         if test_run is not None and not test_run.passed:
             return (
                 f"Generated pytest suite failed: {test_run.summary}",
                 f"pytest output (tail):\n{test_run.output_tail[-3000:]}\n\n"
                 f"Generated test suite (head):\n{qa.test_suite_code[:1500]}",
+            )
+        if frontend_run is not None and not frontend_run.passed:
+            return (
+                f"Generated React/TypeScript frontend check failed: {frontend_run.summary}",
+                f"Frontend tsc/vite output (tail):\n{frontend_run.output_tail[-3000:]}",
             )
         return (
             f"QA preflight security or test failure: {qa.security_verdict}",

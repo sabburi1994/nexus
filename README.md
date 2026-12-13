@@ -23,33 +23,39 @@
 
 | Package | Registry | Latest stable |
 | :--- | :--- | :--- |
-| [`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/) | PyPI | **0.5.1** (2026-11-17) |
+| [`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/) | PyPI | **0.7.0** (2026-12-13) |
 | [`@nexus-agent-framework/tokens`](https://www.npmjs.com/package/@nexus-agent-framework/tokens) | npm | **1.0.1** |
-| [`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui) | npm | **1.0.2** |
+| [`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui) | npm | **1.1.0** |
 | [`@nexus-agent-framework/contracts`](https://www.npmjs.com/package/@nexus-agent-framework/contracts) | npm | **1.0.4** |
 | [`@nexus-agent-framework/middleware`](https://www.npmjs.com/package/@nexus-agent-framework/middleware) | npm | **1.0.3** |
 | [`@nexus-agent-framework/scraper`](https://www.npmjs.com/package/@nexus-agent-framework/scraper) | npm | **1.0.3** |
 
-**What's new in the 0.5 line** ([release notes](https://github.com/sabburi1994/nexus/releases) ·
+**What's new in 0.7.0 & UI 1.1.0** ([release notes](https://github.com/sabburi1994/nexus/releases) ·
 [changelog](https://github.com/sabburi1994/nexus/blob/main/CHANGELOG.md)):
 
-* **Safe AI budget caps:** `MonthlyBudget(cap_usd=0)` switches AI off (HTTP 429 `ai_disabled`), `None`
-  means no cap, and a negative cap fails at startup. *Breaking for 0.4.0 users who passed 0 to mean
-  unlimited:* see [Upgrading from 0.4.0](https://github.com/sabburi1994/nexus/blob/main/docs/ADOPTING.md#upgrading-from-040).
-* **Sync budget API** for model calls in worker threads: `ensure_within_budget_sync`, `record_sync`,
-  `summary_sync`.
-* **Plain ASGI request id middleware**, so an app's own 413 body size limit and streaming bodies pass
-  through untouched.
-* **`no_store_prefixes`** in `SecurityHeadersConfig` for `Cache-Control: no-store` on API paths.
-* Since 0.4.0: the **backend adoption kit** (rate limiter, safe SPA mount, monthly AI spend ledger,
-  Google OIDC verifier) with a step by step [adoption guide](https://github.com/sabburi1994/nexus/blob/main/docs/ADOPTING.md).
+* **IT Squad v2 (`nexus dream`) & Day-2 `nexus evolve`:** frontend typecheck/Vite self-healing
+  (`--check-frontend`), per-role model routing (`--role-model role=provider:model`), parallel
+  stages with checkpoint/resume (`--checkpoint-dir`, `--resume-from`), hardened Docker test
+  sandbox (`--sandbox docker`), multi-cloud DevOps (`--cloud gcp|aws|local`), optional GitHub
+  Actions CI (`--with-ci`), and Day-2 feature evolution (`nexus evolve` with chained Alembic
+  migrations & `--dry-run` diffs).
+* **Full-stack Brownfield & richer MCP server:** TypeScript/TSX/JS dependency mapping cross-linked
+  to FastAPI routes, plus `nexus_plan_refactor`, MCP Resources, MCP Prompts, and Streamable HTTP
+  transport (`nexus mcp --transport http`).
+* **Interactive Local Studio (`nexus ui`) & `@nexus-agent-framework/ui` 1.1.0:** SQLite-backed run
+  history, interactive Dream/Audit/Blast-Radius triggers, sandboxed wireframe preview, and 5 new
+  accessible UI kit components (`Breadcrumb`, `Pagination`, `DatePicker`, `CommandPalette`,
+  `BarChart`).
+* **Pluggable providers across CLI & benchmarks:** `nexus dream`, `nexus check-ai`, `nexus doctor`,
+  and `benchmarks/bench_generation.py` all support Vertex AI, Gemini, OpenAI, Anthropic, Ollama,
+  and Mock providers.
 
 ---
 
 ## 🚀 Installation & Quickstart
 
 ### Python Framework (PyPI)
-Install the core orchestrator and agent runtime (0.5.1):
+Install the core orchestrator and agent runtime (0.7.0):
 ```bash
 pip install nexus-agent-framework
 # with the Google OIDC verifier for Cloud Scheduler and service account callers:
@@ -107,11 +113,11 @@ Nexus is maintained as a unified monorepo providing full-stack libraries across 
 
 | Package | Registry | Version | Capabilities |
 | :--- | :--- | :--- | :--- |
-| **[`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/)** | PyPI | `0.5.1` | Core orchestrator, 7 specialist agents, Stage 1–3 self-healing/brownfield/ROI, CLI (`dream`, `mcp`, `ui`, `audit`, `refactor`, `metrics`); backend adoption kit (`create_nexus_app`, rate limiter, SPA mount, AI spend budget, OIDC verifier) |
+| **[`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/)** | PyPI | `0.7.0` | Core orchestrator, 7 specialist agents, Stage 1–3 self-healing/brownfield/ROI, CLI (`dream`, `evolve`, `mcp`, `ui`, `audit`, `refactor`, `metrics`, `doctor`, `check-ai`); backend adoption kit (`create_nexus_app`, rate limiter, SPA mount, AI spend budget, OIDC verifier) |
 | **[`@nexus-agent-framework/contracts`](https://www.npmjs.com/package/@nexus-agent-framework/contracts)** | npm | `1.0.4` | Telemetry schemas, Stage 1–3 healing/AST/ROI contracts, agent audit chains |
 | **[`@nexus-agent-framework/middleware`](https://www.npmjs.com/package/@nexus-agent-framework/middleware)** | npm | `1.0.3` | Security headers, best effort credential sanitizer, correlation tracing |
 | **[`@nexus-agent-framework/scraper`](https://www.npmjs.com/package/@nexus-agent-framework/scraper)** | npm | `1.0.3` | Polite web scraping protocols, RSS feed ingestion, rate limits & backoff policies |
-| **[`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui)** | npm | `1.0.2` | Shared React kit for the platform apps (Button, form fields, Card, Table, Sheet, Dialog, Tabs, AppShell, Toast, SkeletonRows, EmptyState, ErrorState, Badge, Stat, LineChart); the showcase components moved to `@nexus-agent-framework/ui/showcase` |
+| **[`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui)** | npm | `1.1.0` | Shared React kit for the platform apps (Button, form fields, DatePicker, Card, Table, Sheet, Dialog, Tabs, Breadcrumb, Pagination, CommandPalette, AppShell, Toast, SkeletonRows, EmptyState, ErrorState, Badge, Stat, LineChart, BarChart); showcase components live in `@nexus-agent-framework/ui/showcase` |
 | **[`@nexus-agent-framework/tokens`](https://www.npmjs.com/package/@nexus-agent-framework/tokens)** | npm | `1.0.1` | Design tokens as CSS variables with light and dark themes per app, Tailwind 3 and 4 presets, AA tested |
 
 ---

@@ -11,15 +11,20 @@ import * as kit from "../src/index.js";
 const {
   AppShell,
   Badge,
+  BarChart,
+  Breadcrumb,
   Button,
   Card,
   Checkbox,
+  CommandPalette,
+  DatePicker,
   Dialog,
   EmptyState,
   ErrorState,
   IconButton,
   Input,
   LineChart,
+  Pagination,
   RadioGroup,
   Select,
   SkeletonRows,
@@ -36,6 +41,8 @@ const SRC = join(process.cwd(), "src");
 
 function Everything() {
   const [open, setOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [page, setPage] = useState(1);
   return (
     <ToastProvider>
       <AppShell
@@ -48,6 +55,7 @@ function Everything() {
         actions={<IconButton label="Settings" icon={<svg viewBox="0 0 16 16" />} />}
       >
         <Card title="Cash" description="All accounts" accent="accent1" actions={<Button variant="quiet">Details</Button>}>
+          <Breadcrumb items={[{ label: "Home", href: "#home" }, { label: "Cash" }]} />
           <Stat label="Available" value="2,410.55 EUR" status={{ tone: "success", label: "Above floor" }} />
           <Badge tone="info">Synced</Badge>
           <LineChart
@@ -57,6 +65,14 @@ function Everything() {
               { label: "30 Nov", value: 1200 },
             ]}
             floor={{ value: 1000, label: "Floor" }}
+          />
+          <BarChart
+            title="Monthly volume"
+            data={[
+              { label: "Oct", value: 14 },
+              { label: "Nov", value: 22 },
+            ]}
+            target={{ value: 20, label: "Goal" }}
           />
         </Card>
         <Card title="Payments" flush>
@@ -72,6 +88,7 @@ function Everything() {
         </Card>
         <form aria-label="Payment form">
           <Input label="Amount" hint="In euros" error="Enter an amount" numeric />
+          <DatePicker label="Due date" value="2026-12-13" onChange={() => undefined} presets={[{ label: "Today", value: "2026-12-13" }]} />
           <Select label="Category" options={[{ value: "rent", label: "Rent" }]} />
           <Textarea label="Note" />
           <Checkbox label="Recurring" />
@@ -97,13 +114,20 @@ function Everything() {
             { id: "b", label: "B", content: <p>Panel B</p> },
           ]}
         />
+        <Pagination page={page} totalPages={6} onPageChange={setPage} />
         <EmptyState title="No trades yet" description="Trades appear here once placed." />
         <ErrorState description="Try again in a minute." onRetry={() => undefined} />
         <SkeletonRows rows={2} />
         <Button onClick={() => setOpen(true)}>Open dialog</Button>
+        <Button onClick={() => setCmdOpen(true)}>Open commands</Button>
         <Dialog open={open} onClose={() => setOpen(false)} title="Confirm transfer" footer={<Button variant="primary">Confirm</Button>}>
           <p>Move 200 EUR to savings?</p>
         </Dialog>
+        <CommandPalette
+          open={cmdOpen}
+          onClose={() => setCmdOpen(false)}
+          items={[{ id: "go", label: "Go to overview", shortcut: "G", onSelect: () => undefined }]}
+        />
       </AppShell>
     </ToastProvider>
   );
