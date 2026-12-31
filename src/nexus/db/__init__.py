@@ -6,9 +6,14 @@ from nexus.db.base import Base, NexusEntity
 from nexus.db.session import DatabaseSessionManager
 
 
+class DatabaseNotConfiguredError(RuntimeError):
+    """Raised when the placeholder database dependency is used."""
+
+
 async def get_db() -> AsyncGenerator[None, None]:
-    """Fallback FastAPI dependency for database sessions."""
+    """Fail clearly: this placeholder has no database behind it."""
+    raise DatabaseNotConfiguredError("No database is configured. Depend on DatabaseSessionManager(...).get_session.")
     yield None
 
 
-__all__ = ["Base", "DatabaseSessionManager", "NexusEntity", "get_db"]
+__all__ = ["Base", "DatabaseNotConfiguredError", "DatabaseSessionManager", "NexusEntity", "get_db"]

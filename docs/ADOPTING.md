@@ -116,7 +116,7 @@ async def scan(...): ...
 # App wide by path (first matching rule wins; health paths and OPTIONS are never limited)
 app.add_middleware(
     RateLimitMiddleware,
-    key=ip_and_credential_key(HOPS),        # signed in users behind one address get their own budget
+    key=ip_and_credential_key(HOPS),        # up to 20 signed in users behind one address get their own budget
     rules=[
         RateLimitRule(SlidingWindowLimiter(10, 60), ("/api/auth/",), frozenset({"POST"})),
         RateLimitRule(SlidingWindowLimiter(120, 60), ("/api/",)),

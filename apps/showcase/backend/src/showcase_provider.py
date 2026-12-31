@@ -554,6 +554,8 @@ class ByokGeminiShowcaseProvider(ShowcaseSquadProvider):
         if response_model is RefactorPlan:
             return super().structured(prompt, response_model, system_instruction, model)
 
+        self.last_usage = None
+        self._client.last_structured_usage = None
         try:
             result = self._client.structured(
                 prompt=prompt,
@@ -565,6 +567,9 @@ class ByokGeminiShowcaseProvider(ShowcaseSquadProvider):
             # Never echo caller API keys in error messages.
             msg = re.sub(r"key=[A-Za-z0-9_-]+", "key=[REDACTED]", str(exc))
             raise ByokGeminiProviderError(f"Live Gemini BYOK execution failed: {msg[:260]}") from exc
+        finally:  # an answer that cannot be used was still paid for
+            if self._client.last_structured_usage is not None:
+                self.last_usage = ProviderUsage(*self._client.last_structured_usage)
 
         if response_model is QaSpecification and isinstance(result, QaSpecification):
             self._byok_qa_calls += 1
@@ -587,7 +592,4 @@ class ByokGeminiShowcaseProvider(ShowcaseSquadProvider):
             artifact_preview="workspace/generated",
             status="error" if isinstance(result, QaSpecification) and not result.passed_preflight else "completed",
         )
-        if self._client.last_structured_usage is not None:
-            inp, out, real_cost, used_model = self._client.last_structured_usage
-            self.last_usage = ProviderUsage(inp, out, real_cost, used_model)
         return result

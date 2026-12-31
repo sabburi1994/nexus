@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from nexus.ai.client import NexusConfigurationError
 from nexus.ai.pricing import calculate_cost_usd
-from nexus.providers.base import BaseModelProvider, ModelResponse, ProviderUsage
+from nexus.providers.base import BaseModelProvider, ModelResponse, ProviderUsage, TruncatedOutputError
 from nexus.security import sanitize_text
 
 T = TypeVar("T", bound=BaseModel)
@@ -25,6 +25,15 @@ DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 DEFAULT_OLLAMA_MODEL = "llama3.1"
 
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*\n(.*?)\n```\s*$", re.DOTALL | re.IGNORECASE)
+
+
+_RETRY_STATUS = frozenset({429, 500, 502, 503, 504, 529})
+
+
+def _retry_wait(resp: httpx.Response, attempt: int) -> float:
+    """Seconds to wait: the server's ``Retry-After`` (at most a minute), else a growing pause."""
+    header = resp.headers.get("retry-after", "").strip()
+    return min(60.0, float(header)) if header.isdecimal() else 2.0 * attempt
 
 
 def _strip_json_fences(raw_text: str) -> str:
@@ -89,6 +98,10 @@ class OpenAICompatibleProvider(BaseModelProvider):
                     raise
                 time.sleep(2.0 * attempt)
                 continue
+            if resp.status_code in _RETRY_STATUS and attempt + 1 < self.max_retries:
+                attempt += 1
+                time.sleep(_retry_wait(resp, attempt))
+                continue
             if resp.status_code >= 400:
                 detail = sanitize_text(resp.text[:400])
                 raise RuntimeError(f"{self._provider_name} request failed ({resp.status_code}): {detail}")
@@ -152,6 +165,7 @@ class OpenAICompatibleProvider(BaseModelProvider):
         system_instruction: str | None = None,
         model: str | None = None,
     ) -> T:
+        """Return the answer as a validated ``response_model``."""
         self.last_usage = None
         used_model = model or self.default_model
         schema_json = json.dumps(response_model.model_json_schema(), indent=2)
@@ -171,6 +185,10 @@ class OpenAICompatibleProvider(BaseModelProvider):
         }
         data = self._post(payload)
         self.last_usage = self._extract_usage(data, used_model)
+        choices = data.get("choices")
+        first = choices[0] if isinstance(choices, list) and choices else None
+        if isinstance(first, dict) and first.get("finish_reason") == "length":
+            raise TruncatedOutputError(f"The structured answer of {used_model} was cut off at its output limit.")
         raw_text = _strip_json_fences(self._extract_text(data))
         return response_model.model_validate_json(raw_text)
 

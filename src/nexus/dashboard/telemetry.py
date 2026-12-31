@@ -6,6 +6,7 @@ import asyncio
 import datetime
 import json
 import threading
+from collections import deque
 from collections.abc import AsyncGenerator
 from enum import Enum
 from typing import Any
@@ -57,7 +58,7 @@ class DashboardEventBus:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._history: list[AgentEvent] = []
+        self._history: deque[AgentEvent] = deque(maxlen=1000)
         self._subscribers: set[tuple[asyncio.AbstractEventLoop | None, asyncio.Queue[AgentEvent]]] = set()
 
     @staticmethod
@@ -84,7 +85,7 @@ class DashboardEventBus:
     def get_history(self, limit: int = 100) -> list[dict[str, Any]]:
         """Return recent execution events."""
         with self._lock:
-            items = list(self._history[-limit:])
+            items = list(self._history)[-limit:]
         return [e.to_dict() for e in items]
 
     def clear(self) -> None:
@@ -99,13 +100,10 @@ class DashboardEventBus:
         entry = (loop, queue)
         with self._lock:
             self._subscribers.add(entry)
-            recent = list(self._history[-20:])
+            recent = list(self._history)[-20:]
         try:
-            # Yield history first
             for event in recent:
                 yield f"data: {event.to_json()}\n\n"
-
-            # Stream live events
             while True:
                 event = await queue.get()
                 yield f"data: {event.to_json()}\n\n"

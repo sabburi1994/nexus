@@ -256,6 +256,19 @@ def test_auth_me_requires_valid_bearer_token(monkeypatch: pytest.MonkeyPatch) ->
 '''
 
 
+_SCAFFOLD_MODELS_PY = '''"""Database tables. Alembic compares the classes in this file with the database.
+
+class Note(NexusEntity):
+    __tablename__ = "notes"
+    text: Mapped[str]
+"""
+
+from nexus.db import Base, NexusEntity
+
+__all__ = ["Base", "NexusEntity"]
+'''
+
+
 def _scaffold_test_py(app_name: str, package: str) -> str:
     return f'''"""Smoke tests for the {app_name} service (no model calls)."""
 
@@ -336,6 +349,7 @@ def scaffold_new_app(
     }
     if with_migrations:
         files.update(render_alembic_files(f"{package}.models"))
+        files[f"src/{package}/models.py"] = _SCAFFOLD_MODELS_PY
     if with_auth:
         files[f"src/{package}/auth.py"] = render_auth_module()
         files["tests/test_auth.py"] = _scaffold_auth_test_py(package)
@@ -639,6 +653,11 @@ def dream_cmd(
     if project.checkpoint_path:
         print(f"Checkpoint: {project.checkpoint_path}")
     print(f"Model spend: ${project.cost_usd:.4f} of ${project.budget_usd:.2f} budget")
+
+    tests_failed = project.test_run is not None and not project.qa_passed
+    frontend_failed = project.frontend_run is not None and not project.frontend_run.passed
+    if tests_failed or frontend_failed:
+        raise SystemExit(1)
 
 
 def evolve_cmd(

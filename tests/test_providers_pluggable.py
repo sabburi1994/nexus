@@ -124,7 +124,8 @@ def test_openai_compatible_ollama_zero_cost_and_error_redaction() -> None:
     assert "[REDACTED_API_KEY]" in str(exc_info.value)
 
 
-def test_anthropic_generate_structured_tool_use_and_converse() -> None:
+def test_anthropic_generate_structured_tool_use_and_converse(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
     seen: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

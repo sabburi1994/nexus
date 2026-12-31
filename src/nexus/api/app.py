@@ -22,6 +22,11 @@ logger = logging.getLogger("nexus.api")
 INTERNAL_ERROR_MESSAGE = "An internal error occurred. Quote the request id when reporting it."
 
 
+def _same(item: Any, name: str, value: Any, missing: object) -> bool:
+    found = getattr(item, name, missing)
+    return found is not missing and bool(found == value)
+
+
 class InMemoryDbSession:
     """Fallback in-memory mock session for rapid prototyping and tests."""
 
@@ -29,20 +34,26 @@ class InMemoryDbSession:
         self._store: list[Any] = []
 
     def query(self, entity: Any) -> Any:
+        """Stored objects of the class ``entity`` (every object for ``None``), ready to be filtered."""
+
         class QueryHelper:
             def __init__(self, items: list[Any]) -> None:
                 self.items = items
 
             def filter_by(self, **kwargs: Any) -> QueryHelper:
-                return self
+                """Only the objects whose attributes equal all given values."""
+                missing = object()
+                return QueryHelper([i for i in self.items if all(_same(i, k, v, missing) for k, v in kwargs.items())])
 
             def first(self) -> Any:
+                """The first object, or ``None``."""
                 return self.items[0] if self.items else None
 
             def all(self) -> list[Any]:
+                """Every object, in the order they were added."""
                 return list(self.items)
 
-        return QueryHelper(self._store)
+        return QueryHelper([i for i in self._store if entity is None or isinstance(i, entity)])
 
     def add(self, obj: Any) -> None:
         self._store.append(obj)

@@ -7,7 +7,11 @@ from collections.abc import Callable
 from enum import Enum
 from typing import Any
 
-from pydantic import create_model
+from pydantic import ValidationError, create_model
+
+
+class ToolArgumentError(ValueError):
+    """A tool was called with missing, unknown or wrongly typed arguments."""
 
 
 class ToolPermission(str, Enum):
@@ -38,14 +42,19 @@ class Tool:
         """Auto-generate JSON Schema parameters from Python type hints."""
         sig = inspect.signature(self.fn)
         fields: dict[str, Any] = {}
+        self._takes_any_name = False
         for param_name, param in sig.parameters.items():
-            if param_name in ("self", "cls"):
+            if param_name in ("self", "cls") or param.kind is inspect.Parameter.VAR_POSITIONAL:
+                continue
+            if param.kind is inspect.Parameter.VAR_KEYWORD:
+                self._takes_any_name = True
                 continue
             annotation = param.annotation if param.annotation != inspect.Parameter.empty else Any
             default = param.default if param.default != inspect.Parameter.empty else ...
             fields[param_name] = (annotation, default)
 
         pydantic_model = create_model(f"{self.name}_Args", **fields)
+        self._args_model = pydantic_model
         json_schema = pydantic_model.model_json_schema()
         # Clean extra fields for model tool compatibility
         properties = json_schema.get("properties", {})
@@ -62,8 +71,19 @@ class Tool:
         }
 
     def execute(self, **kwargs: Any) -> Any:
-        """Execute the underlying function."""
-        return self.fn(**kwargs)
+        """Check the arguments against the type hints, then execute the underlying function."""
+        fields = self._args_model.model_fields
+        unknown = sorted(set(kwargs) - set(fields))
+        if unknown and not self._takes_any_name:
+            raise ToolArgumentError(f"Tool '{self.name}' has no argument {', '.join(unknown)}.")
+        # Models often send null for an optional argument, so None is fine where it is the default.
+        given = {n: v for n, v in kwargs.items() if n in fields and not (v is None and fields[n].default is None)}
+        try:
+            checked = self._args_model.model_validate(given)
+        except ValidationError as exc:
+            problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
+            raise ToolArgumentError(f"Tool '{self.name}' got wrong arguments: {problems}") from exc
+        return self.fn(**{**kwargs, **{name: getattr(checked, name) for name in given}})
 
     def __call__(self, **kwargs: Any) -> Any:
         return self.execute(**kwargs)

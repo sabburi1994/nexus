@@ -9,7 +9,13 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from nexus._per_thread import PerThread
+
 T = TypeVar("T", bound=BaseModel)
+
+
+class TruncatedOutputError(ValueError):
+    """The model reached its output limit, so the structured answer is incomplete."""
 
 
 class ModelResponse:
@@ -50,10 +56,11 @@ class BaseModelProvider(ABC):
 
     ``generate`` and ``converse`` report usage on their ``ModelResponse``. ``structured``
     returns the parsed model only, so providers that can report its usage set
-    ``last_usage`` during the call; spend caps (``BudgetedProvider``) read it.
+    ``last_usage`` during the call; spend caps (``BudgetedProvider``) read it. Each thread sees the
+    usage of its own calls.
     """
 
-    last_usage: ProviderUsage | None = None
+    last_usage = PerThread[ProviderUsage]()
 
     @property
     @abstractmethod
