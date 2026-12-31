@@ -7,9 +7,9 @@ dates are UTC. Release pages: [GitHub releases](https://github.com/sabburi1994/n
 
 | Package | Registry | Latest stable | Released |
 | :--- | :--- | :--- | :--- |
-| [`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/) | PyPI | **0.7.0** | 2026-12-13 |
+| [`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/) | PyPI | **0.8.0** | 2026-12-31 |
 | [`@nexus-agent-framework/tokens`](https://www.npmjs.com/package/@nexus-agent-framework/tokens) | npm | **1.0.1** | 2026-11-17 |
-| [`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui) | npm | **1.1.0** | 2026-12-13 |
+| [`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui) | npm | **1.0.2** (1.1.0 is on GitHub only) | 2026-11-17 |
 | [`@nexus-agent-framework/contracts`](https://www.npmjs.com/package/@nexus-agent-framework/contracts) | npm | **1.0.4** | 2026-11-17 |
 | [`@nexus-agent-framework/middleware`](https://www.npmjs.com/package/@nexus-agent-framework/middleware) | npm | **1.0.3** | 2026-11-17 |
 | [`@nexus-agent-framework/scraper`](https://www.npmjs.com/package/@nexus-agent-framework/scraper) | npm | **1.0.3** | 2026-11-17 |
@@ -21,9 +21,11 @@ Install: `pip install nexus-agent-framework` and
 
 ## Python: `nexus-agent-framework`
 
-### Unreleased
+### 0.8.0 (2026-12-31)
 
-Fixes for 20 defects found in an audit, each with regression tests.
+Fixes for 20 defects found in an audit, and protection against data loss in `nexus evolve` and against other
+web pages in the local servers, each with regression tests. 0.7.0 was released on GitHub only, so on PyPI this
+version follows 0.6.0 and also brings the features listed under 0.7.0.
 
 **Behaviour changes to check when you upgrade**
 
@@ -37,10 +39,17 @@ Fixes for 20 defects found in an audit, each with regression tests.
 * `structured()` of the OpenAI compatible and Anthropic providers raises `TruncatedOutputError` when the
   model stopped at its output limit.
 * `BudgetedProvider` refuses every call once the spend is above the cap, also after a failed call.
+* `nexus ui` prints a private link with a token, new at each start. The `/api/` routes of
+  `create_dashboard_app()` need that token (`app.state.dashboard_token`, or your own with `token=` or
+  `NEXUS_DASHBOARD_TOKEN`) as a cookie or bearer token, and requests can no longer choose a `base_url`; set `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL`.
+* `nexus ui` and `nexus mcp --transport http` need `--allow-remote` for a `--host` that other machines can reach.
+* `nexus evolve` refuses applications with more than 48,000 characters of source in the files it rewrites.
 * Response models that contain themselves raise `RecursiveSchemaError` with Gemini.
 
 **Security**
 
+* The local dashboard refuses requests without its token, from other origins and for other host names. The MCP web
+  server refuses other origins, other host names and bodies that are not `application/json`; it has no login.
 * `ip_and_credential_key` gives an address at most `max_credentials_per_ip` (20) budgets of its own; further
   new headers share one. A header unused for `credential_idle_seconds` (one hour) frees its place. Create the key
   function once at start-up: built anew for each request, it cannot count.
@@ -65,6 +74,11 @@ Fixes for 20 defects found in an audit, each with regression tests.
   against the live API.
 * The OpenAI compatible and Anthropic providers retry 429, 500, 502, 503, 504 and 529 and respect
   `Retry-After` (at most a minute).
+* `nexus evolve` gives the model every file whole, where it used to cut long files and then overwrite them. It copies
+  the old files to `.nexus/evolve/<time>/before` and puts them back when the tests still fail, on an error and
+  on Ctrl+C. A version whose tests failed is kept in `.nexus/evolve/<time>/rejected`, and an edit of yours that the
+  run replaced in `.nexus/evolve/<time>/edited`.
+* Generated frontends ask for `@nexus-agent-framework/ui` `^1.0.2`, which npm has, instead of `^1.1.0`.
 * Nested response models reach Gemini with their references filled in.
 * Generated `migrations/env.py` stops when the models cannot be imported, and
   `nexus new --with-migrations` creates the `models.py` it needs.
@@ -72,6 +86,12 @@ Fixes for 20 defects found in an audit, each with regression tests.
 * The blast radius compares whole names, so `re` no longer matches `refactor.py`.
 * `RoiCalculator` ignores folder names above the scanned project.
 * The dashboard keeps its 1,000 latest events.
+
+**Known limits**
+
+* `--sandbox docker` does not work yet: the default image has no pytest and the container has no network. Without it,
+  generated tests run on your own machine.
+* When many requests arrive just after Google rotates its signing keys, some valid callers can briefly get a 403.
 
 ### 0.7.0 (2026-12-13)
 

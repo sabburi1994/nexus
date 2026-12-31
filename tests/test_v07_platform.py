@@ -365,7 +365,7 @@ def test_mcp_resources_prompts_refactor_tool_and_streamable_http(tmp_path: Path)
     assert "src/db.py" in got_prompt["result"]["messages"][0]["content"]["text"]
 
     # Streamable HTTP transport
-    http_client = TestClient(server.create_http_app())
+    http_client = TestClient(server.create_http_app(), base_url="http://127.0.0.1:8765")
     assert http_client.get("/health").status_code == 200
     r_ping = http_client.post("/mcp", json={"jsonrpc": "2.0", "id": 7, "method": "ping"})
     assert r_ping.status_code == 200
@@ -381,7 +381,11 @@ def test_dashboard_interactive_actions_history_and_preview(tmp_path: Path) -> No
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "main.py").write_text("x = 1\n", encoding="utf-8")
 
-    client = TestClient(create_dashboard_app(db_path=tmp_path / "studio.db"))
+    client = TestClient(
+        create_dashboard_app(db_path=tmp_path / "studio.db", token="t"),
+        base_url="http://127.0.0.1:8000",
+        headers={"Authorization": "Bearer t"},
+    )
 
     audit_resp = client.post("/api/actions/audit", json={"path": str(tmp_path)})
     assert audit_resp.status_code == 200

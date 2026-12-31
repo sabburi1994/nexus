@@ -23,20 +23,22 @@
 
 | Package | Registry | Latest stable |
 | :--- | :--- | :--- |
-| [`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/) | PyPI | **0.7.0** (2026-12-13) |
+| [`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/) | PyPI | **0.8.0** (2026-12-31) |
 | [`@nexus-agent-framework/tokens`](https://www.npmjs.com/package/@nexus-agent-framework/tokens) | npm | **1.0.1** |
-| [`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui) | npm | **1.1.0** |
+| [`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui) | npm | **1.0.2** (1.1.0 is on GitHub only) |
 | [`@nexus-agent-framework/contracts`](https://www.npmjs.com/package/@nexus-agent-framework/contracts) | npm | **1.0.4** |
 | [`@nexus-agent-framework/middleware`](https://www.npmjs.com/package/@nexus-agent-framework/middleware) | npm | **1.0.3** |
 | [`@nexus-agent-framework/scraper`](https://www.npmjs.com/package/@nexus-agent-framework/scraper) | npm | **1.0.3** |
 
-**What's new in 0.7.0 & UI 1.1.0** ([release notes](https://github.com/sabburi1994/nexus/releases) ·
+**What's new since 0.6.0** ([release notes](https://github.com/sabburi1994/nexus/releases) ·
 [changelog](https://github.com/sabburi1994/nexus/blob/main/CHANGELOG.md)):
 
+* **Security, spend caps and reliability (0.8.0):** fixes for 20 audit defects, current Claude models, a private
+  link for `nexus ui`, and `nexus evolve` puts your files back when a run fails. Read "Behaviour changes" in the
+  changelog before you upgrade.
 * **IT Squad v2 (`nexus dream`) & Day-2 `nexus evolve`:** frontend typecheck/Vite self-healing
   (`--check-frontend`), per-role model routing (`--role-model role=provider:model`), parallel
-  stages with checkpoint/resume (`--checkpoint-dir`, `--resume-from`), hardened Docker test
-  sandbox (`--sandbox docker`), multi-cloud DevOps (`--cloud gcp|aws|local`), optional GitHub
+  stages with checkpoint/resume (`--checkpoint-dir`, `--resume-from`), multi-cloud DevOps (`--cloud gcp|aws|local`), optional GitHub
   Actions CI (`--with-ci`), and Day-2 feature evolution (`nexus evolve` with chained Alembic
   migrations & `--dry-run` diffs).
 * **Full-stack Brownfield & richer MCP server:** TypeScript/TSX/JS dependency mapping cross-linked
@@ -55,7 +57,7 @@
 ## 🚀 Installation & Quickstart
 
 ### Python Framework (PyPI)
-Install the core orchestrator and agent runtime (0.7.0):
+Install the core orchestrator and agent runtime (0.8.0):
 ```bash
 pip install nexus-agent-framework
 # with the Google OIDC verifier for Cloud Scheduler and service account callers:
@@ -113,11 +115,11 @@ Nexus is maintained as a unified monorepo providing full-stack libraries across 
 
 | Package | Registry | Version | Capabilities |
 | :--- | :--- | :--- | :--- |
-| **[`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/)** | PyPI | `0.7.0` | Core orchestrator, 7 specialist agents, Stage 1–3 self-healing/brownfield/ROI, CLI (`dream`, `evolve`, `mcp`, `ui`, `audit`, `refactor`, `metrics`, `doctor`, `check-ai`); backend adoption kit (`create_nexus_app`, rate limiter, SPA mount, AI spend budget, OIDC verifier) |
+| **[`nexus-agent-framework`](https://pypi.org/project/nexus-agent-framework/)** | PyPI | `0.8.0` | Core orchestrator, 7 specialist agents, Stage 1–3 self-healing/brownfield/ROI, CLI (`dream`, `evolve`, `mcp`, `ui`, `audit`, `refactor`, `metrics`, `doctor`, `check-ai`); backend adoption kit (`create_nexus_app`, rate limiter, SPA mount, AI spend budget, OIDC verifier) |
 | **[`@nexus-agent-framework/contracts`](https://www.npmjs.com/package/@nexus-agent-framework/contracts)** | npm | `1.0.4` | Telemetry schemas, Stage 1–3 healing/AST/ROI contracts, agent audit chains |
 | **[`@nexus-agent-framework/middleware`](https://www.npmjs.com/package/@nexus-agent-framework/middleware)** | npm | `1.0.3` | Security headers, best effort credential sanitizer, correlation tracing |
 | **[`@nexus-agent-framework/scraper`](https://www.npmjs.com/package/@nexus-agent-framework/scraper)** | npm | `1.0.3` | Polite web scraping protocols, RSS feed ingestion, rate limits & backoff policies |
-| **[`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui)** | npm | `1.1.0` | Shared React kit for the platform apps (Button, form fields, DatePicker, Card, Table, Sheet, Dialog, Tabs, Breadcrumb, Pagination, CommandPalette, AppShell, Toast, SkeletonRows, EmptyState, ErrorState, Badge, Stat, LineChart, BarChart); showcase components live in `@nexus-agent-framework/ui/showcase` |
+| **[`@nexus-agent-framework/ui`](https://www.npmjs.com/package/@nexus-agent-framework/ui)** | npm | `1.0.2`, `1.1.0` on GitHub | Shared React kit for the platform apps (Button, form fields, DatePicker, Card, Table, Sheet, Dialog, Tabs, Breadcrumb, Pagination, CommandPalette, AppShell, Toast, SkeletonRows, EmptyState, ErrorState, Badge, Stat, LineChart, BarChart); showcase components live in `@nexus-agent-framework/ui/showcase` |
 | **[`@nexus-agent-framework/tokens`](https://www.npmjs.com/package/@nexus-agent-framework/tokens)** | npm | `1.0.1` | Design tokens as CSS variables with light and dark themes per app, Tailwind 3 and 4 presets, AA tested |
 
 ---
@@ -199,6 +201,9 @@ Launch the real-time execution dashboard on `http://localhost:8000`:
 ```bash
 nexus ui
 ```
+
+It opens a private link with a token that is new at each start. The token lets a program start runs and read local
+folders, so do not share the link.
 
 - **Visual Pipeline**: Real-time status indicators across the 7 specialists.
 - **Server-Sent Telemetry**: Live stream of agent thoughts, tool invocations, and model reasoning.
