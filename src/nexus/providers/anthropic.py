@@ -20,8 +20,11 @@ from nexus.security import sanitize_text
 T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1"
-DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-5"
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-6"
 ANTHROPIC_API_VERSION = "2023-06-01"
+
+# Models up to 4.6 accept a temperature and a forced tool call. Newer ones answer either with status 400.
+_OLDER_MODEL_RE = re.compile(r"claude-(?:3|haiku-4|sonnet-4|opus-4(?:-[0-6])?(?:$|-\d{8}))", re.IGNORECASE)
 
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*\n(.*?)\n```\s*$", re.DOTALL | re.IGNORECASE)
 
@@ -42,7 +45,10 @@ def _strip_json_fences(raw_text: str) -> str:
 
 
 class AnthropicProvider(BaseModelProvider):
-    """Pluggable provider for Anthropic's Messages API using ``httpx`` directly."""
+    """Pluggable provider for Anthropic's Messages API using ``httpx`` directly.
+
+    ``temperature`` is sent only to models that accept one (Claude 4.6 and older).
+    """
 
     def __init__(
         self,
@@ -50,7 +56,7 @@ class AnthropicProvider(BaseModelProvider):
         base_url: str | None = None,
         default_model: str = DEFAULT_ANTHROPIC_MODEL,
         *,
-        max_tokens: int = 8192,
+        max_tokens: int = 16000,  # newer models also spend these tokens on thinking
         timeout_s: float = 180.0,
         max_retries: int = 3,
         http_client: httpx.Client | None = None,
@@ -136,9 +142,10 @@ class AnthropicProvider(BaseModelProvider):
         payload: dict[str, Any] = {
             "model": used_model,
             "max_tokens": self.max_tokens,
-            "temperature": temperature,
             "messages": [{"role": "user", "content": prompt}],
         }
+        if _OLDER_MODEL_RE.search(used_model):
+            payload["temperature"] = temperature
         if system_instruction:
             payload["system"] = system_instruction
 
@@ -169,7 +176,6 @@ class AnthropicProvider(BaseModelProvider):
         payload: dict[str, Any] = {
             "model": used_model,
             "max_tokens": self.max_tokens,
-            "temperature": 0.0,
             "messages": [{"role": "user", "content": prompt}],
             "tools": [
                 {
@@ -178,8 +184,14 @@ class AnthropicProvider(BaseModelProvider):
                     "input_schema": schema,
                 }
             ],
-            "tool_choice": {"type": "tool", "name": tool_name},
         }
+        if _OLDER_MODEL_RE.search(used_model):
+            payload["temperature"] = 0.0
+            payload["tool_choice"] = {"type": "tool", "name": tool_name}
+        else:
+            payload["tool_choice"] = {"type": "auto", "disable_parallel_tool_use": True}
+            instruction = f"Give your answer only by calling the tool {tool_name}, exactly once."
+            system_instruction = f"{system_instruction}\n\n{instruction}" if system_instruction else instruction
         if system_instruction:
             payload["system"] = system_instruction
 
@@ -187,6 +199,8 @@ class AnthropicProvider(BaseModelProvider):
         self.last_usage = self._extract_usage(data, used_model)
         if data.get("stop_reason") == "max_tokens":
             raise TruncatedOutputError(f"The structured answer of {used_model} was cut off at its output limit.")
+        if data.get("stop_reason") == "refusal":
+            raise RuntimeError(f"{used_model} declined to answer this request.")
 
         content = data.get("content")
         if isinstance(content, list):

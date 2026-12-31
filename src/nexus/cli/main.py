@@ -925,7 +925,7 @@ def main() -> None:
         "--role-model",
         action="append",
         default=None,
-        help="Override provider/model per role, e.g. --role-model qa=anthropic:claude-sonnet-4-5 (repeatable)",
+        help="Override provider/model per role, e.g. --role-model qa=anthropic:claude-sonnet-5-6 (repeatable)",
     )
     dream_parser.add_argument(
         "--checkpoint-dir",

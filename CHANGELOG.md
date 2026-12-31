@@ -59,6 +59,10 @@ Fixes for 20 defects found in an audit, each with regression tests.
 
 **Reliability**
 
+* `AnthropicProvider` works with current Claude models: it no longer sends them a temperature or a forced tool
+  call, which they reject. Its default model is `claude-sonnet-5-6`, because Anthropic retired
+  `claude-sonnet-4-5`, and its default `max_tokens` is 16,000. Checked against the documentation, not yet
+  against the live API.
 * The OpenAI compatible and Anthropic providers retry 429, 500, 502, 503, 504 and 529 and respect
   `Retry-After` (at most a minute).
 * Nested response models reach Gemini with their references filled in.
