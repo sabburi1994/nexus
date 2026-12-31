@@ -17,7 +17,7 @@ from collections.abc import Callable
 
 from fastapi import Request
 
-from nexus.api.ratelimit import RateLimitExceeded, SlidingWindowLimiter
+from nexus.api.ratelimit import RateLimitExceeded, SlidingWindowLimiter, ip_key
 from nexus.api.ratelimit import client_ip as _nexus_client_ip
 from nexus.security import sanitize_text
 
@@ -68,7 +68,7 @@ def rate_limit(group: str, global_group: str | None = None) -> Callable[[Request
     """
 
     def _dependency(request: Request) -> None:
-        retry = RATE_LIMITERS[group].hit(client_ip(request))
+        retry = RATE_LIMITERS[group].hit(ip_key(TRUSTED_PROXY_HOPS)(request))
         if retry is None and global_group is not None:
             retry = RATE_LIMITERS[global_group].hit("*")
         if retry is not None:

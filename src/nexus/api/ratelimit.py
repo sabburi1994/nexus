@@ -16,6 +16,7 @@ A limited request gets HTTP 429 with ``Retry-After`` and the Nexus error body
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import threading
 import time
@@ -27,6 +28,19 @@ from fastapi import HTTPException, Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 RATE_LIMITED_MESSAGE = "Too many requests. Wait a moment and try again."
+
+
+def _network(address: str) -> str:
+    """The address itself, or its /64 network for IPv6, where one customer owns the whole network."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(ip, ipaddress.IPv4Address):
+        return address
+    if ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network((int(ip), 64), strict=False))
 
 
 class SlidingWindowLimiter:
@@ -84,20 +98,55 @@ def hashed(value: str) -> str:
 
 KeyFunc = Callable[[Request], str]
 
+_MAX_TRACKED_ADDRESSES = 10_000
+
 
 def ip_key(trusted_proxy_hops: int = 0) -> KeyFunc:
-    """Key by client address."""
-    return lambda request: client_ip(request, trusted_proxy_hops)
+    """Key by client address, or by /64 network for IPv6."""
+    return lambda request: _network(client_ip(request, trusted_proxy_hops))
 
 
-def ip_and_credential_key(trusted_proxy_hops: int = 0) -> KeyFunc:
+def ip_and_credential_key(
+    trusted_proxy_hops: int = 0,
+    max_credentials_per_ip: int = 20,
+    credential_idle_seconds: float = 3600.0,
+) -> KeyFunc:
     """Key by client address plus a hash of the Authorization header, so signed in users behind one
-    address (an office, a proxy) each get their own budget."""
+    address (an office, a proxy) each get their own budget.
+
+    The header is not verified here, so a caller could send a new one with every request. Each address
+    therefore gets at most ``max_credentials_per_ip`` budgets of its own; further new headers share one.
+    A header unused for ``credential_idle_seconds`` frees its place, because real tokens are replaced
+    regularly. Keep that time longer than the limiter's window.
+
+    Create the key function once, not per request: it remembers the headers it has seen.
+    """
+    if max_credentials_per_ip < 1 or credential_idle_seconds <= 0:
+        raise ValueError("max_credentials_per_ip must be >= 1 and credential_idle_seconds > 0")
+    # address -> {hashed header: last use}, both ordered from the longest unused to the latest.
+    seen: OrderedDict[str, OrderedDict[str, float]] = OrderedDict()
+    lock = threading.Lock()
 
     def key(request: Request) -> str:
-        ip = client_ip(request, trusted_proxy_hops)
+        """Return the rate limit key of one request."""
+        ip = _network(client_ip(request, trusted_proxy_hops))
         authorization = request.headers.get("authorization")
-        return f"{ip}|{hashed(authorization)}" if authorization else ip
+        if not authorization:
+            return ip
+        digest = hashed(authorization)
+        now = time.monotonic()
+        with lock:
+            known = seen.setdefault(ip, OrderedDict())
+            seen.move_to_end(ip)
+            while len(seen) > _MAX_TRACKED_ADDRESSES:
+                seen.popitem(last=False)
+            while known and now - next(iter(known.values())) >= credential_idle_seconds:
+                known.popitem(last=False)
+            if digest not in known and len(known) >= max_credentials_per_ip:
+                return f"{ip}|other"
+            known[digest] = now
+            known.move_to_end(digest)
+        return f"{ip}|{digest}"
 
     return key
 

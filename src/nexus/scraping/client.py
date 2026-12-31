@@ -19,6 +19,10 @@ DEFAULT_USER_AGENTS = [
 ]
 
 
+class ScrapeError(RuntimeError):
+    """Raised when a page cannot be fetched."""
+
+
 class ScraperClient:
     """Resilient HTTP client for scraping with rate limiting, retries, and headers."""
 
@@ -52,34 +56,36 @@ class ScraperClient:
         self._last_request_time = time.time()
 
     async def fetch(self, url: str, **kwargs: Any) -> str:
-        """Fetch content from a URL with retries and exponential backoff."""
+        """Fetch content from a URL, retrying only temporary failures."""
         headers = self._get_headers()
         if "headers" in kwargs:
             headers.update(kwargs.pop("headers"))
 
-        last_error: Exception | None = None
+        cause = ""
         for attempt in range(1, self.max_retries + 1):
             await self._rate_limit()
             try:
                 resp = await self._client.get(url, headers=headers, **kwargs)
+            except (
+                httpx.TooManyRedirects,
+                httpx.DecodingError,
+                httpx.UnsupportedProtocol,
+                httpx.InvalidURL,
+            ) as exc:
+                raise ScrapeError(f"Failed to fetch {url}: {exc}") from exc
+            except httpx.TransportError as exc:
+                cause = str(exc)
+            else:
                 if resp.status_code == 200:
                     return resp.text
-                if resp.status_code in (429, 500, 502, 503, 504):
-                    logger.warning(
-                        "Scrape retry %d for %s (status %d)",
-                        attempt,
-                        url,
-                        resp.status_code,
-                    )
-                    await asyncio.sleep(2.0**attempt)
-                    continue
-                resp.raise_for_status()
-            except Exception as exc:
-                last_error = exc
-                logger.warning("Scrape error on attempt %d for %s: %s", attempt, url, exc)
+                cause = f"status {resp.status_code}"
+                if resp.status_code not in (429, 500, 502, 503, 504):
+                    raise ScrapeError(f"Failed to fetch {url}: {cause}")
+            logger.warning("Scrape attempt %d for %s failed: %s", attempt, url, cause)
+            if attempt < self.max_retries:
                 await asyncio.sleep(2.0**attempt)
 
-        raise RuntimeError(f"Failed to fetch {url} after {self.max_retries} attempts: {last_error}")
+        raise ScrapeError(f"Failed to fetch {url} after {self.max_retries} attempts: {cause}")
 
     async def close(self) -> None:
         """Close underlying HTTP client."""

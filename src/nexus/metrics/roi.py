@@ -88,9 +88,10 @@ class RoiCalculator:
         for p in target_dir.rglob("*"):
             if not p.is_file():
                 continue
-            if any(part.startswith(".") for part in p.parts):
+            parts = p.relative_to(target_dir).parts
+            if any(part.startswith(".") for part in parts):
                 continue
-            if any(ignored in p.parts for ignored in ("node_modules", "venv", ".git", "__pycache__", "dist", "build")):
+            if any(ignored in parts for ignored in ("node_modules", "venv", ".git", "__pycache__", "dist", "build")):
                 continue
 
             total_files += 1

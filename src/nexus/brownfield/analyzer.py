@@ -238,8 +238,10 @@ class AstDependencyMapper:
     def _file_matches_import(target_file: str, imported_mod: str) -> bool:
         """Check whether ``imported_mod`` references ``target_file`` (Python dotted or TS path)."""
         if target_file.endswith(".py"):
-            target_mod = target_file[:-3].replace("/", ".")
-            return bool(imported_mod and (imported_mod in target_mod or target_mod in imported_mod))
+            # Surrounding dots make the comparison work on whole names.
+            target_mod = f".{target_file[:-3].replace('/', '.')}."
+            imported = f".{imported_mod}."
+            return bool(imported_mod) and (imported in target_mod or target_mod in imported)
 
         target_stem = _strip_source_ext(target_file)
         if target_stem.endswith("/index"):

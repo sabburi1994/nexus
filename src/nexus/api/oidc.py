@@ -90,6 +90,7 @@ class GoogleOidcVerifier:
         self._async_http = async_http
         self._keys: dict[str, Any] = {}
         self._keys_at: datetime | None = None
+        self._unknown_fetches: list[datetime] = []
         self._lock = threading.Lock()
 
     @classmethod
@@ -119,8 +120,16 @@ class GoogleOidcVerifier:
 
     def _needs_fetch(self, kid: str) -> bool:
         with self._lock:
-            stale = self._keys_at is None or self.clock() - self._keys_at > self.keys_ttl
-            return stale or kid not in self._keys
+            now = self.clock()
+            if self._keys_at is None or now - self._keys_at > self.keys_ttl:
+                return True
+            if kid in self._keys:
+                return False
+            self._unknown_fetches = [t for t in self._unknown_fetches if now - t < timedelta(seconds=60)]
+            if len(self._unknown_fetches) >= 5:
+                return False
+            self._unknown_fetches.append(now)
+            return True
 
     def _cached_key(self, kid: str) -> Any:
         with self._lock:

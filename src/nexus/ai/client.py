@@ -14,6 +14,7 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel
 
+from nexus._per_thread import PerThread
 from nexus.ai.pricing import DEFAULT_MODEL, calculate_cost_usd
 
 logger = logging.getLogger("nexus.ai")
@@ -26,6 +27,33 @@ _CACHED_TOKEN: tuple[str, float] | None = None
 _TOKEN_TTL_SECONDS = 40 * 60  # environment supplied tokens (their lifetime is unknown)
 _GCLOUD_TOKEN_TTL_SECONDS = 5 * 60
 _EXPIRY_MARGIN_SECONDS = 5 * 60
+
+
+def _inline_refs(node: Any, defs: dict[str, Any], open_refs: tuple[str, ...] = ()) -> Any:
+    """Copy a JSON schema with every local reference replaced and unsupported keywords removed."""
+    if isinstance(node, list):
+        return [_inline_refs(n, defs, open_refs) for n in node]
+    if not isinstance(node, dict):
+        return node
+    ref = node.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/$defs/"):
+        name = ref.removeprefix("#/$defs/")
+        if name in open_refs:
+            raise RecursiveSchemaError(f"The response model '{name}' contains itself.")
+        rest = {k: v for k, v in node.items() if k != "$ref"}
+        merged = {**_inline_refs(defs[name], defs, (*open_refs, name)), **_inline_refs(rest, defs, open_refs)}
+        return merged
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "properties" and isinstance(value, dict):  # field names, not keywords
+            out[key] = {k: _inline_refs(v, defs, open_refs) for k, v in value.items()}
+        elif key not in ("title", "$defs", "$schema", "default"):
+            out[key] = _inline_refs(value, defs, open_refs)
+    return out
+
+
+class RecursiveSchemaError(ValueError):
+    """The response model contains itself, which Gemini schemas cannot express."""
 
 
 def invalidate_gcp_access_token() -> None:
@@ -162,6 +190,9 @@ class GeminiClient:
     Provides structured schema extraction, multimodal parsing, and multi-turn tool loops.
     """
 
+    # (input_tokens, output_tokens, cost_usd, model) of this thread's latest structured() call.
+    last_structured_usage = PerThread[tuple[int, int, float, str]]()
+
     def __init__(
         self,
         project_id: str | None = None,
@@ -176,8 +207,6 @@ class GeminiClient:
         self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         self.default_model = default_model
         self._http = httpx.Client(timeout=httpx.Timeout(180.0, connect=30.0, read=180.0))
-        # (input_tokens, output_tokens, cost_usd, model) of the latest structured() call.
-        self.last_structured_usage: tuple[int, int, float, str] | None = None
 
     def _post(
         self,
@@ -462,8 +491,5 @@ class GeminiClient:
 
     @staticmethod
     def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:
-        """Strip keywords unsupported by Gemini JSON Schema parser."""
-        s: dict[str, Any] = dict(json.loads(json.dumps(schema)))
-        for key in ("title", "$defs", "$schema", "default"):
-            s.pop(key, None)
-        return s
+        """Inline references and strip keywords unsupported by Gemini JSON Schema parser."""
+        return dict(_inline_refs(schema, schema.get("$defs", {})))

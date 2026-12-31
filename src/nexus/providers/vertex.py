@@ -65,16 +65,16 @@ class VertexAIProvider(BaseModelProvider):
     ) -> T:
         self.last_usage = None
         self._client.last_structured_usage = None
-        result = self._client.structured(
-            prompt=prompt,
-            response_model=response_model,
-            system_instruction=system_instruction,
-            model=model,
-        )
-        if self._client.last_structured_usage is not None:
-            inp, out, cost, used_model = self._client.last_structured_usage
-            self.last_usage = ProviderUsage(inp, out, cost, used_model)
-        return result
+        try:
+            return self._client.structured(
+                prompt=prompt,
+                response_model=response_model,
+                system_instruction=system_instruction,
+                model=model,
+            )
+        finally:  # an answer that cannot be used was still paid for
+            if self._client.last_structured_usage is not None:
+                self.last_usage = ProviderUsage(*self._client.last_structured_usage)
 
     def converse(
         self,

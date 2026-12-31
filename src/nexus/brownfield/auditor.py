@@ -14,6 +14,18 @@ from nexus.security.sanitizer import sanitize_text
 logger = logging.getLogger("nexus.brownfield.auditor")
 
 
+def _is_env_file(name: str) -> bool:
+    return name == ".env" or name.startswith(".env.")
+
+
+def _skipped(parts: tuple[str, ...]) -> bool:
+    """Ignored folders and dot files, except ``.env`` files, where secrets are most likely."""
+    ignored = ("__pycache__", "node_modules", "venv", ".venv", "dist")
+    if any(p.startswith(".") or p in ignored for p in parts[:-1]):
+        return True
+    return parts[-1] in ignored or (parts[-1].startswith(".") and not _is_env_file(parts[-1]))
+
+
 class SecurityFinding(BaseModel):
     """Identified vulnerability or secret exposure."""
 
@@ -71,10 +83,7 @@ class CodebaseAuditor:
         for path in self.root_dir.rglob("*"):
             if path.is_dir():
                 continue
-            if any(
-                p.startswith(".") or p in ("__pycache__", "node_modules", "venv", ".venv", "dist")
-                for p in path.relative_to(self.root_dir).parts
-            ):
+            if _skipped(path.relative_to(self.root_dir).parts):
                 continue
 
             total_files += 1
@@ -84,11 +93,16 @@ class CodebaseAuditor:
                 total_tests += 1
 
             # Only scan text files for secrets
-            if path.suffix in (".py", ".ts", ".tsx", ".js", ".json", ".yaml", ".yml", ".env", ".toml"):
+            env_file = _is_env_file(path.name)
+            suffixes = (".py", ".ts", ".tsx", ".js", ".json", ".yaml", ".yml", ".env", ".toml")
+            if path.suffix in suffixes or env_file:
                 try:
                     content = path.read_text(encoding="utf-8", errors="ignore")
-                except Exception:
+                except OSError:
+                    logger.warning("Could not read %s", rel_path)
                     continue
+
+                unguarded_reported = False
 
                 # 1. Secret scanning
                 for line_no, line in enumerate(content.splitlines(), start=1):
@@ -110,7 +124,8 @@ class CodebaseAuditor:
 
                     # 2. Check unvalidated direct AI client calls
                     if (
-                        ("GeminiClient" in line or "OpenAI" in line)
+                        not (env_file or unguarded_reported)
+                        and ("GeminiClient" in line or "OpenAI" in line)
                         and "sanitize" not in content
                         and "guardrail" not in content
                     ):
@@ -124,7 +139,7 @@ class CodebaseAuditor:
                                 remediation="Wrap prompt inputs with GuardrailManager.sanitize_text().",
                             )
                         )
-                        break
+                        unguarded_reported = True
 
         # Count routes from mapper
         for syms in self.mapper.symbols_map.values():

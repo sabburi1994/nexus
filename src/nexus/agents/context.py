@@ -42,6 +42,16 @@ class AgentContext:
                 f"(current cost: ${current:.4f})"
             )
 
+    def ensure_within_budget(self) -> None:
+        """Raise ``BudgetExceededError`` when the spend is already above the ceiling."""
+        with self._lock:
+            current = self.accumulated_cost_usd
+        if current > self.max_budget_usd:
+            raise BudgetExceededError(
+                f"Agent session {self.session_id} is over its max budget of ${self.max_budget_usd:.4f} "
+                f"(current cost: ${current:.4f})"
+            )
+
     def add_user_message(self, text: str) -> None:
         with self._lock:
             self.messages.append({"role": "user", "parts": [{"text": text}]})

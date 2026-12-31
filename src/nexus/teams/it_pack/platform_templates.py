@@ -213,10 +213,8 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-try:
-    importlib.import_module("{models_import}")
-except ImportError:
-    pass
+# A failed import must stop the migration: without the models Alembic would drop every table.
+importlib.import_module("{models_import}")
 
 config = context.config
 if config.config_file_name is not None:

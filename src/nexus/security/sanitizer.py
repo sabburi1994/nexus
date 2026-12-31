@@ -36,7 +36,7 @@ SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bAIza[0-9A-Za-z_-]{35}"), "[REDACTED_GOOGLE_API_KEY]"),
     (re.compile(r"Bearer\s+ya29\.[A-Za-z0-9._-]+"), "[REDACTED_OAUTH_TOKEN]"),
     (
-        re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}\b"),
+        re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}\b"),
         "[REDACTED_EMAIL]",
     ),
 ]

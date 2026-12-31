@@ -21,6 +21,58 @@ Install: `pip install nexus-agent-framework` and
 
 ## Python: `nexus-agent-framework`
 
+### Unreleased
+
+Fixes for 20 defects found in an audit, each with regression tests.
+
+**Behaviour changes to check when you upgrade**
+
+* `Tool.execute` checks arguments against the type hints and raises `ToolArgumentError` for a wrong type,
+  a missing argument or an unknown one. Values are converted first, so `"7"` arrives as `7`. `None` is accepted
+  where it is the default, and functions with `**kwargs` still take any name.
+* `nexus dream` ends with exit status 1 when the generated tests or the frontend checks fail or cannot be run.
+* `nexus.db.get_db` raises `DatabaseNotConfiguredError` instead of yielding `None`. Depend on
+  `DatabaseSessionManager(...).get_session`.
+* `ScraperClient.fetch` raises `ScrapeError` (a `RuntimeError`), at once for permanent errors such as 404.
+* `structured()` of the OpenAI compatible and Anthropic providers raises `TruncatedOutputError` when the
+  model stopped at its output limit.
+* `BudgetedProvider` refuses every call once the spend is above the cap, also after a failed call.
+* Response models that contain themselves raise `RecursiveSchemaError` with Gemini.
+
+**Security**
+
+* `ip_and_credential_key` gives an address at most `max_credentials_per_ip` (20) budgets of its own; further
+  new headers share one. A header unused for `credential_idle_seconds` (one hour) frees its place. Create the key
+  function once at start-up: built anew for each request, it cannot count.
+* `ip_key` and `ip_and_credential_key` treat an IPv6 /64 network as one caller. `client_ip` still returns the full
+  address.
+* Email redaction takes time in line with the length of the text.
+* `GoogleOidcVerifier` downloads keys at most 5 times a minute because of unknown key ids.
+* `InMemoryDbSession` respects the class and the filters of a query.
+* The audit's secret scan reads whole files and `.env` files.
+
+**Spend caps**
+
+* Claude models have their own prices, and an unknown Claude model counts as the most expensive one.
+* `BudgetedProvider` counts a billed `structured()` call whose answer could not be used, with
+  Gemini too, and parallel calls no longer count each other's usage.
+
+**Reliability**
+
+* `AnthropicProvider` works with current Claude models: it no longer sends them a temperature or a forced tool
+  call, which they reject. Its default model is `claude-sonnet-5-6`, because Anthropic retired
+  `claude-sonnet-4-5`, and its default `max_tokens` is 16,000. Checked against the documentation, not yet
+  against the live API.
+* The OpenAI compatible and Anthropic providers retry 429, 500, 502, 503, 504 and 529 and respect
+  `Retry-After` (at most a minute).
+* Nested response models reach Gemini with their references filled in.
+* Generated `migrations/env.py` stops when the models cannot be imported, and
+  `nexus new --with-migrations` creates the `models.py` it needs.
+* `DatabaseSessionManager` accepts `postgres://` addresses.
+* The blast radius compares whole names, so `re` no longer matches `refactor.py`.
+* `RoiCalculator` ignores folder names above the scanned project.
+* The dashboard keeps its 1,000 latest events.
+
 ### 0.7.0 (2026-12-13)
 
 Frontend self-healing, per-role model routing, parallel/checkpointed squad runs, Docker test
