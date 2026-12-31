@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from nexus.dashboard.server import create_dashboard_app
 from nexus.dashboard.telemetry import AgentEvent, EventType, event_bus
+
+
+def _signed_in(app: FastAPI) -> TestClient:
+    headers = {"Authorization": f"Bearer {app.state.dashboard_token}"}
+    return TestClient(app, base_url="http://127.0.0.1:8000", headers=headers)
 
 
 def test_event_bus_emission_and_history() -> None:
@@ -29,7 +35,7 @@ def test_event_bus_emission_and_history() -> None:
 def test_dashboard_api_endpoints() -> None:
     """Verify dashboard serves offline HTML/CSS/JS, status, events, and security headers."""
     app = create_dashboard_app()
-    client = TestClient(app)
+    client = _signed_in(app)
 
     # Health route from create_nexus_app
     health_resp = client.get("/health")
@@ -82,10 +88,11 @@ def test_dashboard_api_endpoints() -> None:
 
 def test_dashboard_cors_closed_by_default() -> None:
     """The telemetry API must not be readable cross-origin unless origins are configured."""
-    client = TestClient(create_dashboard_app())
+    client = _signed_in(create_dashboard_app())
     resp = client.get("/api/events", headers={"Origin": "https://evil.example"})
+    assert resp.status_code == 403
     assert "access-control-allow-origin" not in resp.headers
 
-    opened = TestClient(create_dashboard_app(cors_origins=["http://localhost:5173"]))
+    opened = _signed_in(create_dashboard_app(cors_origins=["http://localhost:5173"]))
     ok = opened.get("/api/events", headers={"Origin": "http://localhost:5173"})
     assert ok.headers["access-control-allow-origin"] == "http://localhost:5173"

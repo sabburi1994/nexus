@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import os
+import secrets
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from nexus import __version__
 from nexus.api import SecurityHeadersConfig, create_nexus_app
+from nexus.api.local_guard import LocalServerGuard, session_cookie_name, token_matches
 from nexus.dashboard.store import DashboardRunStore
 from nexus.dashboard.telemetry import AgentEvent, EventType, event_bus
 
@@ -50,7 +53,6 @@ class DreamActionRequest(BaseModel):
     idea: str = Field(min_length=3, max_length=2000, description="App idea prompt")
     provider: str = Field(default="mock", description="Model provider name")
     model: str | None = Field(default=None, description="Optional model override")
-    base_url: str | None = Field(default=None, description="Optional custom API base URL")
     target_cloud: str = Field(default="gcp", description="gcp, aws, or local")
     output_dir: str | None = Field(default=None, description="Optional workspace output directory")
     max_budget_usd: float = Field(default=1.0, ge=0.0, le=50.0)
@@ -63,12 +65,19 @@ def create_dashboard_app(
     cors_origins: list[str] | None = None,
     *,
     db_path: Path | str | None = None,
+    token: str | None = None,
+    allow_remote: bool = False,
 ) -> FastAPI:
     """Build the FastAPI localhost interactive studio & observability visualizer.
 
     The bundled UI is served offline from the same origin with strict security headers
     (no external CDN, no inline scripts, DOM-safe rendering), so CORS stays closed by default.
+
+    Its actions start model runs and read local folders, so every ``/api/`` request needs the token of this
+    launch: ``token``, ``NEXUS_DASHBOARD_TOKEN`` or a new one, kept in ``app.state.dashboard_token``. ``/?token=...`` stores it in a
+    cookie; programs send it as a bearer token. Only loopback host names are accepted unless ``allow_remote``.
     """
+    session_token = token or os.getenv("NEXUS_DASHBOARD_TOKEN") or secrets.token_urlsafe(32)
     store = DashboardRunStore(db_path=db_path)
 
     app = create_nexus_app(
@@ -81,6 +90,13 @@ def create_dashboard_app(
         ready_path=None,
     )
     app.state.run_store = store
+    app.state.dashboard_token = session_token
+    app.add_middleware(
+        LocalServerGuard,
+        any_host=allow_remote,
+        allowed_origins=tuple(cors_origins or ()),
+        token=session_token,
+    )
 
     @app.get("/api/status")
     async def get_status() -> dict[str, Any]:
@@ -205,7 +221,7 @@ def create_dashboard_app(
         from nexus.teams.it_pack.team import NexusITTeam
 
         try:
-            provider = create_provider(req.provider, model=req.model, base_url=req.base_url)
+            provider = create_provider(req.provider, model=req.model)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -279,8 +295,19 @@ def create_dashboard_app(
         )
 
     @app.get("/", response_class=HTMLResponse)
-    async def serve_dashboard() -> HTMLResponse:
+    async def serve_dashboard(request: Request, token: str | None = None) -> Response:
         """Serve the interactive local studio & observability HUD."""
+        if token_matches(session_token, token):
+            # Moves the token out of the address bar.
+            home = f"{request.scope.get('root_path', '').rstrip('/')}/"
+            redirect = RedirectResponse(home, status_code=303, headers={"Cache-Control": "no-store"})
+            redirect.set_cookie(
+                session_cookie_name(request.headers.get("host", "")),
+                session_token,
+                httponly=True,
+                samesite="strict",
+            )
+            return redirect
         return HTMLResponse(DASHBOARD_HTML, headers={"Cache-Control": "no-cache"})
 
     return app
@@ -1040,6 +1067,10 @@ DASHBOARD_JS = """\
   async function refreshStatus() {
     try {
       const res = await fetch("/api/status");
+      if (res.status === 401) {
+        setStatus(false, "Open the link that Nexus printed in the terminal");
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
       const spend = typeof data.total_spend_usd === "number" ? data.total_spend_usd : 0;
@@ -1151,7 +1182,10 @@ DASHBOARD_JS = """\
 
   const evtSource = new EventSource("/api/stream");
   evtSource.onopen = () => setStatus(true, "Listening for telemetry");
-  evtSource.onerror = () => setStatus(false, "Reconnecting...");
+  evtSource.onerror = () => {
+    if (evtSource.readyState === EventSource.CLOSED) refreshStatus();
+    else setStatus(false, "Reconnecting...");
+  };
   evtSource.onmessage = (msg) => {
     let ev;
     try {

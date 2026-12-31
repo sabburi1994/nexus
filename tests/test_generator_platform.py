@@ -181,7 +181,7 @@ def test_generated_frontend_uses_published_npm_packages(healthy_project: tuple[D
     pkg = json.loads((app / "frontend" / "package.json").read_text(encoding="utf-8"))
     deps = pkg["dependencies"]
     assert deps["@nexus-agent-framework/tokens"] == "^1.0.1"
-    assert deps["@nexus-agent-framework/ui"] == "^1.1.0"
+    assert deps["@nexus-agent-framework/ui"] == "^1.0.2"
     assert deps["@nexus-agent-framework/contracts"] == "^1.0.4"
     assert not any(name.startswith("@nexus/") for name in deps)
     assert "workspace:" not in json.dumps(pkg)
@@ -193,7 +193,9 @@ def test_npm_ranges_match_the_packages_in_this_repo() -> None:
     ui = json.loads((root / "ui" / "package.json").read_text(encoding="utf-8"))
     contracts = json.loads((root / "contracts" / "package.json").read_text(encoding="utf-8"))
     assert tokens["name"] == tpl.TOKENS_PACKAGE and tpl.TOKENS_VERSION_RANGE == f"^{tokens['version']}"
-    assert ui["name"] == tpl.UI_PACKAGE and tpl.UI_VERSION_RANGE == f"^{ui['version']}"
+    # The repo may be ahead of npm, and a range that npm cannot satisfy breaks every generated app.
+    published, in_repo = (tuple(map(int, v.split("."))) for v in (tpl.UI_PUBLISHED_VERSION, ui["version"]))
+    assert ui["name"] == tpl.UI_PACKAGE and published <= in_repo and published[0] == in_repo[0]
     assert contracts["name"] == tpl.CONTRACTS_PACKAGE and tpl.CONTRACTS_VERSION_RANGE == f"^{contracts['version']}"
 
 

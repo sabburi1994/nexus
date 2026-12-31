@@ -26,7 +26,7 @@ UI_PACKAGE = "@nexus-agent-framework/ui"
 CONTRACTS_PACKAGE = "@nexus-agent-framework/contracts"
 TOKENS_PUBLISHED_VERSION = "1.0.1"
 TOKENS_VERSION_RANGE = f"^{TOKENS_PUBLISHED_VERSION}"
-UI_PUBLISHED_VERSION = "1.1.0"
+UI_PUBLISHED_VERSION = "1.0.2"  # raise it only once the new version can be installed from npm
 UI_VERSION_RANGE = f"^{UI_PUBLISHED_VERSION}"
 CONTRACTS_VERSION_RANGE = "^1.0.4"
 

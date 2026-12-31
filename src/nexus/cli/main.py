@@ -542,12 +542,20 @@ def build_mcp_server(workspace_root: Path | None = None) -> Any:
     return server
 
 
-def run_mcp_server(transport: str = "stdio", host: str = "127.0.0.1", port: int = 8765) -> None:
+def run_mcp_server(
+    transport: str = "stdio", host: str = "127.0.0.1", port: int = 8765, allow_remote: bool = False
+) -> None:
     """Run the embedded Model Context Protocol (MCP) server over stdio or Streamable HTTP."""
     server = build_mcp_server()
     if transport == "http":
+        from nexus.api.local_guard import require_loopback
+
+        try:
+            require_loopback(host, allow_remote=allow_remote)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         print(f"--- Nexus MCP Server (Streamable HTTP) listening on http://{host}:{port}/mcp ---")
-        server.run_http(host=host, port=port)
+        server.run_http(host=host, port=port, allow_remote=allow_remote)
     else:
         server.run_stdio()
 
@@ -675,7 +683,7 @@ def evolve_cmd(
     """Evolve an existing Nexus application workspace with a Day-2 feature + Alembic migration."""
     from nexus.providers.factory import create_provider
     from nexus.qa.runner import SandboxMode
-    from nexus.teams.it_pack.evolver import DEFAULT_EVOLVE_BUDGET_USD, AppEvolver
+    from nexus.teams.it_pack.evolver import DEFAULT_EVOLVE_BUDGET_USD, AppEvolver, EvolveRefusedError
 
     provider = create_provider(provider_name, model=model, base_url=base_url)
     sandbox_mode: SandboxMode = "docker" if sandbox == "docker" else "none"
@@ -685,8 +693,13 @@ def evolve_cmd(
         run_tests=run_tests,
         sandbox=sandbox_mode,
     )
-    res = evolver.evolve(app_dir, feature, dry_run=dry_run)
-    print(f"--- Nexus Day-2 Evolution ({'DRY-RUN' if dry_run else 'APPLIED'}) ---")
+    try:
+        res = evolver.evolve(app_dir, feature, dry_run=dry_run)
+    except EvolveRefusedError as exc:
+        print(f"Not evolved: {exc}")
+        return 1
+    outcome = "DRY-RUN" if dry_run else "FAILED, ORIGINAL FILES RESTORED" if res.restored else "APPLIED"
+    print(f"--- Nexus Day-2 Evolution ({outcome}) ---")
     print(f"Workspace : {res.app_dir}")
     print(f"Summary   : {res.summary}")
     if dry_run:
@@ -694,7 +707,14 @@ def evolve_cmd(
         for rel, diff in res.diffs.items():
             print(f"\n--- {rel} ---\n{diff[:1200]}")
     else:
-        print(f"Written   : {', '.join(res.files_written)}")
+        if res.restored:
+            print(f"Rejected  : {res.rejected_dir}")
+        else:
+            print(f"Written   : {', '.join(res.files_written)}")
+        if res.backup_dir:
+            print(f"Backup    : {res.backup_dir}")
+        if res.edited_dir:
+            print(f"Your edits: {res.edited_dir} (saved during the run and replaced by it)")
         if res.migration_file:
             print(f"Migration : {res.migration_file}")
         if res.test_run is not None:
@@ -703,16 +723,26 @@ def evolve_cmd(
     return 0 if res.passed else 1
 
 
-def run_dashboard_cmd(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = True) -> None:
+def run_dashboard_cmd(
+    host: str = "127.0.0.1", port: int = 8000, open_browser: bool = True, allow_remote: bool = False
+) -> None:
     """Launch the Nexus Visualizer localhost dashboard."""
     import webbrowser
 
     import uvicorn
 
-    url = f"http://{host}:{port}"
+    from nexus.api.local_guard import require_loopback
+    from nexus.dashboard.server import create_dashboard_app
+
+    try:
+        require_loopback(host, allow_remote=allow_remote)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    app = create_dashboard_app(allow_remote=allow_remote)
+    shown_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    url = f"http://{shown_host}:{port}/?token={app.state.dashboard_token}"
     print("--- Nexus Agent Visualizer Starting ---")
-    print(f"Localhost Dashboard: {url}")
-    print(f"Streaming telemetry: {url}/api/stream")
+    print(f"Dashboard (keep this link private): {url}")
     print("Press CTRL+C to stop the dashboard.\n")
 
     if open_browser:
@@ -722,10 +752,9 @@ def run_dashboard_cmd(host: str = "127.0.0.1", port: int = 8000, open_browser: b
             pass
 
     uvicorn.run(
-        "nexus.dashboard.server:create_dashboard_app",
+        app,
         host=host,
         port=port,
-        factory=True,
         log_level="info",
     )
 
@@ -857,6 +886,11 @@ def main() -> None:
     )
     mcp_parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address (for --transport http)")
     mcp_parser.add_argument("--port", type=int, default=8765, help="HTTP port (for --transport http)")
+    mcp_parser.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="Allow a --host that other machines can reach",
+    )
 
     # doctor
     doctor_parser = subparsers.add_parser(
@@ -971,11 +1005,21 @@ def main() -> None:
     dash_parser.add_argument("--port", type=int, default=8000, help="Port to serve dashboard on")
     dash_parser.add_argument("--host", default="127.0.0.1", help="Host address")
     dash_parser.add_argument("--no-browser", action="store_true", help="Do not open browser automatically")
+    dash_parser.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="Allow a --host that other machines can reach",
+    )
 
     ui_parser = subparsers.add_parser("ui", help="Alias for 'nexus dashboard'.")
     ui_parser.add_argument("--port", type=int, default=8000, help="Port to serve dashboard on")
     ui_parser.add_argument("--host", default="127.0.0.1", help="Host address")
     ui_parser.add_argument("--no-browser", action="store_true", help="Do not open browser automatically")
+    ui_parser.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="Allow a --host that other machines can reach",
+    )
 
     # audit (Stage 2)
     audit_parser = subparsers.add_parser(
@@ -1031,7 +1075,7 @@ def main() -> None:
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(2)
     elif args.command == "mcp":
-        run_mcp_server(transport=args.transport, host=args.host, port=args.port)
+        run_mcp_server(transport=args.transport, host=args.host, port=args.port, allow_remote=args.allow_remote)
     elif args.command == "doctor":
         sys.exit(run_doctor_cmd(provider_name=args.provider, model=args.model, base_url=args.base_url))
     elif args.command == "dream":
@@ -1069,7 +1113,9 @@ def main() -> None:
             )
         )
     elif args.command in ("dashboard", "ui"):
-        run_dashboard_cmd(host=args.host, port=args.port, open_browser=not args.no_browser)
+        run_dashboard_cmd(
+            host=args.host, port=args.port, open_browser=not args.no_browser, allow_remote=args.allow_remote
+        )
     elif args.command == "audit":
         sys.exit(audit_cmd(Path(args.path), output_json=args.json))
     elif args.command == "refactor":

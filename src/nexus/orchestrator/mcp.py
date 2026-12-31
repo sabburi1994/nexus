@@ -314,9 +314,14 @@ class NexusMcpServer:
                 out_stream.write(json.dumps(resp) + "\n")
                 out_stream.flush()
 
-    def create_http_app(self, cors_origins: list[str] | None = None) -> Any:
-        """Build a FastAPI app serving MCP JSON-RPC 2.0 over Streamable HTTP (``POST /mcp``)."""
+    def create_http_app(self, cors_origins: list[str] | None = None, *, allow_remote: bool = False) -> Any:
+        """Build a FastAPI app serving MCP JSON-RPC 2.0 over Streamable HTTP (``POST /mcp``).
+
+        It has no login. Web pages are refused unless their origin is in ``cors_origins``; ``allow_remote``
+        accepts requests that name another host than this machine.
+        """
         from nexus.api import SecurityHeadersConfig, create_nexus_app
+        from nexus.api.local_guard import LocalServerGuard
 
         app = create_nexus_app(
             title=f"{self.name} (Streamable HTTP)",
@@ -327,9 +332,25 @@ class NexusMcpServer:
             docs=False,
             ready_path=None,
         )
+        app.add_middleware(
+            LocalServerGuard,
+            any_host=allow_remote,
+            allowed_origins=tuple(cors_origins or ()),
+            local_origins_only=True,
+        )
 
         @app.post("/mcp")
         async def handle_mcp_http(request: Request) -> Response:
+            media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+            if media_type != "application/json":
+                return JSONResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32600, "message": "Content-Type must be application/json"},
+                    },
+                    status_code=415,
+                )
             try:
                 payload = await request.json()
             except Exception as exc:
@@ -357,8 +378,11 @@ class NexusMcpServer:
 
         return app
 
-    def run_http(self, host: str = "127.0.0.1", port: int = 8765) -> None:
+    def run_http(self, host: str = "127.0.0.1", port: int = 8765, *, allow_remote: bool = False) -> None:
         """Serve the MCP server over Streamable HTTP via uvicorn."""
         import uvicorn
 
-        uvicorn.run(self.create_http_app(), host=host, port=port, log_level="info")
+        from nexus.api.local_guard import require_loopback
+
+        require_loopback(host, allow_remote=allow_remote)
+        uvicorn.run(self.create_http_app(allow_remote=allow_remote), host=host, port=port, log_level="info")
